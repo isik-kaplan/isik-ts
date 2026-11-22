@@ -1,17 +1,23 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import type { SyncEngine } from '../../src/sync/engine'
-import type { Row } from '../../src/sync/protocol'
-import { useLiveQuery, usePendingWrites, useSyncProgress, useSyncStatus, useSyncedWrite } from '../../src/sync/react'
-import { U1, client, id, task } from './support/harness'
+import {
+  EngineNotOpenError,
+  useLiveQuery,
+  usePendingWrites,
+  useSyncProgress,
+  useSyncStatus,
+  useSyncedWrite,
+} from '../../src/sync/react'
+import { type Task, U1, client, id, task } from './support/harness'
 import { FakeServer } from './support/server'
 
-type Engine = SyncEngine<Record<string, Row>>
+// The harness's engine is `openSyncEngine<Tables>`: every hook takes it as it is, no cast.
+type Engine = Awaited<ReturnType<typeof client>>
 
 async function engineFor(server = new FakeServer()) {
-  return (await client(server)) as unknown as Engine & Awaited<ReturnType<typeof client>>
+  return client(server)
 }
 
 describe('useLiveQuery', () => {
@@ -121,6 +127,85 @@ describe('useSyncedWrite', () => {
     expect(result.current).toBe(first)
     await act(() => result.current.create('tasks', task(id(1))))
     expect(await engine.get('tasks', id(1))).toEqual(task(id(1)))
+    await act(() => result.current.upsert('tasks', { id: id(1) }, { done: true }))
+    expect(await engine.get('tasks', id(1))).toEqual(task(id(1), { done: true }))
+  })
+})
+
+describe('an engine still opening', () => {
+  it("keeps a typed engine's types", async () => {
+    const engine = await engineFor()
+    const { result } = renderHook(() => useLiveQuery(engine, (e) => e.query('tasks'), []))
+    expectTypeOf(result.current.data).toEqualTypeOf<Task[] | undefined>()
+    expectTypeOf(renderHook(() => useSyncStatus(engine)).result.current).toEqualTypeOf<ReturnType<Engine['status']>>()
+  })
+
+  it('reads nothing while null, then reads the engine, and loads again when it goes', async () => {
+    const engine = await engineFor()
+    await engine.create('tasks', task(id(1)))
+    let reads = 0
+    const { result, rerender } = renderHook(
+      ({ current }: { current: Engine | null }) =>
+        useLiveQuery(
+          current,
+          (e) => {
+            reads += 1
+            return e.count('tasks')
+          },
+          []
+        ),
+      { initialProps: { current: null as Engine | null } }
+    )
+    expect(result.current).toEqual({ data: undefined, error: undefined, loading: true })
+    expect(reads).toBe(0)
+    rerender({ current: engine })
+    await waitFor(() => expect(result.current).toEqual({ data: 1, error: undefined, loading: false }))
+    rerender({ current: null })
+    await waitFor(() => expect(result.current).toEqual({ data: undefined, error: undefined, loading: true }))
+    expect(reads).toBe(1)
+  })
+
+  it('gives writes that reject until it opens', async () => {
+    const { result } = renderHook(() => useSyncedWrite<Engine>(null))
+    for (const write of [
+      () => result.current.create('tasks', {}),
+      () => result.current.update('tasks', id(1), {}),
+      () => result.current.remove('tasks', id(1)),
+      () => result.current.upsert('tasks', { id: id(1) }),
+    ]) {
+      await expect(write()).rejects.toBeInstanceOf(EngineNotOpenError)
+    }
+    await expect(result.current.create('tasks', {})).rejects.toThrow('sync: the engine is not open yet')
+    await expect(result.current.create('tasks', {})).rejects.toMatchObject({ name: 'EngineNotOpenError' })
+  })
+
+  it('pages nothing and refuses the actions while null, emptying again when the engine goes', async () => {
+    const engine = await engineFor()
+    await engine.create('tasks', task(id(1)))
+    const { result, rerender } = renderHook(({ current }: { current: Engine | null }) => usePendingWrites(current), {
+      initialProps: { current: null as Engine | null },
+    })
+    expect(result.current).toMatchObject({ entries: [], loading: true })
+    for (const action of [
+      () => result.current.takeTheirs(1),
+      () => result.current.keepMine(1),
+      () => result.current.retryDead(1),
+      () => result.current.discardDead(1),
+      () => result.current.exportDead(),
+    ]) {
+      await expect(action()).rejects.toBeInstanceOf(EngineNotOpenError)
+    }
+    rerender({ current: engine })
+    await waitFor(() => expect(result.current).toMatchObject({ loading: false, counts: { pending: 1 } }))
+    rerender({ current: null })
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ loading: true, entries: [], counts: { pending: 0, dead: 0 } })
+    )
+  })
+
+  it('has no status or progress while null', () => {
+    expect(renderHook(() => useSyncStatus(null)).result.current).toBeNull()
+    expect(renderHook(() => useSyncProgress(null)).result.current).toBeNull()
   })
 })
 

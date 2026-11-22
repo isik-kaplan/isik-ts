@@ -74,6 +74,14 @@ export class RowNotFoundError extends Error {
   }
 }
 
+/** An `upsert` whose match names more than one local row: which to change is not the engine's to guess. */
+export class AmbiguousMatchError extends Error {
+  constructor(model: string, ids: string[]) {
+    super(`sync: ${ids.length} ${model} rows match - ${ids.join(', ')}`)
+    this.name = 'AmbiguousMatchError'
+  }
+}
+
 export class RowExistsError extends Error {
   constructor(model: string, id: string) {
     super(`sync: ${model} ${id} already exists`)
@@ -561,45 +569,90 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
   }
 
   async function create<M extends keyof T & string>(model: M, input: Partial<T[M]>): Promise<T[M]> {
-    const resource = resourceOf(model)
-    const id = String((input as Row)[resource.primary_key] ?? generateId())
-    const row: Row = { ...input, [resource.primary_key]: id }
-    const created = await write(async (tx, touched) => {
-      const server = await serverOf(tx, model, id)
-      if (materialize(server, await entriesOf(tx, model, id)) !== null) throw new RowExistsError(model, id)
-      await enqueue(tx, touched, { model, id, method: 'POST', body: row, base: {} })
-      return saveRow(tx, model, id, server, touched)
-    })
+    resourceOf(model)
+    const created = await write((tx, touched) => createIn(tx, touched, model, input as Row))
     afterWrite()
     return created as T[M]
   }
 
+  async function createIn(tx: StoreTx, touched: SyncEvent, model: string, input: Row): Promise<Row | null> {
+    const resource = resourceOf(model)
+    const id = String(input[resource.primary_key] ?? generateId())
+    const row: Row = { ...input, [resource.primary_key]: id }
+    const server = await serverOf(tx, model, id)
+    if (materialize(server, await entriesOf(tx, model, id)) !== null) throw new RowExistsError(model, id)
+    await enqueue(tx, touched, { model, id, method: 'POST', body: row, base: {} })
+    return saveRow(tx, model, id, server, touched)
+  }
+
   async function update<M extends keyof T & string>(model: M, id: string, patch: Partial<T[M]>): Promise<T[M]> {
+    resourceOf(model)
+    const updated = await write((tx, touched) => updateIn(tx, touched, model, id, patch as Row))
+    afterWrite()
+    return updated as T[M]
+  }
+
+  async function updateIn(tx: StoreTx, touched: SyncEvent, model: string, id: string, patch: Row): Promise<Row | null> {
     const resource = resourceOf(model)
     const changes: Row = { ...patch }
     delete changes[resource.primary_key]
-    const updated = await write(async (tx, touched) => {
-      const server = await serverOf(tx, model, id)
-      const entries = await entriesOf(tx, model, id)
-      const local = materialize(server, entries)
-      if (local === null) throw new RowNotFoundError(model, id)
-      const tail = foldable(entries)
-      if (tail !== undefined) {
-        // Folded into the queued write: a create takes the fields into its body; an update keeps the
-        // base of each field it already changed, and takes the base of each new one from now.
-        for (const field of Object.keys(changes)) {
-          if (tail.method === 'PATCH' && !(field in tail.body!)) tail.base[field] = local[field]
-        }
-        tail.body = { ...tail.body, ...changes }
-        await putEntry(tx, tail, touched)
-      } else {
-        const base = Object.fromEntries(Object.keys(changes).map((field) => [field, local[field]]))
-        await enqueue(tx, touched, { model, id, method: 'PATCH', body: changes, base })
+    const server = await serverOf(tx, model, id)
+    const entries = await entriesOf(tx, model, id)
+    const local = materialize(server, entries)
+    if (local === null) throw new RowNotFoundError(model, id)
+    const tail = foldable(entries)
+    if (tail !== undefined) {
+      // Folded into the queued write: a create takes the fields into its body; an update keeps the
+      // base of each field it already changed, and takes the base of each new one from now.
+      for (const field of Object.keys(changes)) {
+        if (tail.method === 'PATCH' && !(field in tail.body!)) tail.base[field] = local[field]
       }
-      return saveRow(tx, model, id, server, touched)
+      tail.body = { ...tail.body, ...changes }
+      await putEntry(tx, tail, touched)
+    } else {
+      const base = Object.fromEntries(Object.keys(changes).map((field) => [field, local[field]]))
+      await enqueue(tx, touched, { model, id, method: 'PATCH', body: changes, base })
+    }
+    return saveRow(tx, model, id, server, touched)
+  }
+
+  /**
+   * The one row `match` names, changed by `patch` - or, when there is none, created from both. Looked up
+   * and written in one transaction, so two upserts never both create: the second finds the first's row
+   * even before a live query shows it.
+   *
+   * `match` names the primary key, or exactly the fields of one `indexed` entry, in any order. More than
+   * one matching row is an `AmbiguousMatchError`.
+   */
+  async function upsert<M extends keyof T & string>(
+    model: M,
+    match: Partial<T[M]>,
+    patch: Partial<T[M]> = {}
+  ): Promise<T[M]> {
+    const resource = resourceOf(model)
+    const fields = Object.keys(match)
+    const byKey = fields.length === 1 && fields[0] === resource.primary_key
+    const position = resource.indexed.findIndex(
+      (indexed) => indexed.length === fields.length && fields.every((field) => indexed.includes(field))
+    )
+    if (!byKey && position === -1) throw new Error(`sync: ${model} has no index on ${fields.join(', ')}`)
+    const written = await write(async (tx, touched) => {
+      let ids: string[]
+      if (byKey) {
+        const id = String((match as Row)[resource.primary_key])
+        ids = (await tx.get<RowRecord>(tableOf(model), id))?.local ? [id] : []
+      } else {
+        const values = resource.indexed[position].map((field) => (match as Row)[field])
+        const key = encodeKey(values)
+        const records = await tx.range<RowRecord>(tableOf(model), { index: `i${position}`, lower: key, upper: key })
+        ids = records.map((record) => record.key)
+      }
+      if (ids.length > 1) throw new AmbiguousMatchError(model, ids)
+      if (ids.length === 1) return updateIn(tx, touched, model, ids[0], patch as Row)
+      return createIn(tx, touched, model, { ...match, ...patch } as Row)
     })
     afterWrite()
-    return updated as T[M]
+    return written as T[M]
   }
 
   async function remove(model: keyof T & string, id: string): Promise<void> {
@@ -1318,6 +1371,7 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
     count,
     create,
     update,
+    upsert,
     remove,
     pendingCounts,
     pendingEntries,

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { RowExistsError, RowNotFoundError, openSyncEngine } from '../../src/sync/engine'
+import { AmbiguousMatchError, RowExistsError, RowNotFoundError, openSyncEngine } from '../../src/sync/engine'
 import { createMemoryAdapter } from '../../src/sync/memory'
-import { U1, client, id, task } from './support/harness'
+import { U1, U2, client, id, task } from './support/harness'
 import { FakeServer, MODELS, openAPIDocument } from './support/server'
 
 // What the engine does on the device alone: opening, reading, and writing into the queue.
@@ -232,5 +232,93 @@ describe('writing', () => {
     unsubscribe()
     expect(seen).toContain(1)
     expect(MODELS.tasks.model).toBe('tasks')
+  })
+})
+
+describe('upsert', () => {
+  it('creates the row when none matches, from the match and the patch', async () => {
+    const engine = await client(new FakeServer(), U1, { generateId: () => id(5) })
+    const made = await engine.upsert('tasks', { done: false, title: 'fill' }, { owner: U1 })
+    expect(made).toEqual({ id: id(5), done: false, title: 'fill', owner: U1 })
+    expect(await engine.pendingCounts()).toMatchObject({ pending: 1 })
+  })
+
+  // A tank's progress written every few seconds: the second write finds the first's row.
+  it('changes the one row that matches, whichever order the match names its fields in', async () => {
+    const engine = await client(new FakeServer())
+    await engine.create('tasks', task(id(1), { title: 'fill' }))
+    await engine.create('tasks', task(id(2), { title: 'drain' }))
+    const changed = await engine.upsert('tasks', { title: 'fill', done: false }, { project: null, owner: U1 })
+    expect(changed).toEqual(task(id(1), { title: 'fill' }))
+    await engine.upsert('tasks', { done: false, title: 'fill' }, { owner: 'someone' })
+    expect(await engine.query('tasks')).toEqual([
+      task(id(1), { title: 'fill', owner: 'someone' }),
+      task(id(2), { title: 'drain' }),
+    ])
+  })
+
+  it('never creates twice when two run at once', async () => {
+    let n = 0
+    const engine = await client(new FakeServer(), U1, { generateId: () => id((n += 1)) })
+    await Promise.all([
+      engine.upsert('tasks', { done: false, title: 'fill' }, { owner: U1 }),
+      engine.upsert('tasks', { done: false, title: 'fill' }, { owner: U2 }),
+    ])
+    expect(await engine.query('tasks')).toEqual([{ id: id(1), done: false, title: 'fill', owner: U2 }])
+    expect(await engine.pendingCounts()).toMatchObject({ pending: 1 })
+  })
+
+  it('matches by the primary key, creating with it when the row is not there', async () => {
+    const engine = await client(new FakeServer())
+    expect(await engine.upsert('tasks', { id: id(3) }, { owner: U1, title: 't' })).toEqual({
+      id: id(3),
+      owner: U1,
+      title: 't',
+    })
+    expect(await engine.upsert('tasks', { id: id(3) }, { done: true })).toEqual({
+      id: id(3),
+      owner: U1,
+      title: 't',
+      done: true,
+    })
+    expect(await engine.upsert('tasks', { id: id(3) })).toEqual({ id: id(3), owner: U1, title: 't', done: true })
+  })
+
+  it('creates again by the key after a local delete', async () => {
+    const engine = await client(new FakeServer())
+    await engine.create('tasks', task(id(3)))
+    await engine.remove('tasks', id(3))
+    expect(await engine.upsert('tasks', { id: id(3) }, { title: 'back', owner: U1 })).toEqual({
+      id: id(3),
+      title: 'back',
+      owner: U1,
+    })
+  })
+
+  it('refuses a match naming more than one row, and one no index covers', async () => {
+    const engine = await client(new FakeServer())
+    await engine.create('tasks', task(id(1)))
+    await engine.create('tasks', task(id(2)))
+    await expect(engine.upsert('tasks', { owner: U1 }, { done: true })).rejects.toMatchObject({
+      name: 'AmbiguousMatchError',
+    })
+    await expect(engine.upsert('tasks', { owner: U1 }, { done: true })).rejects.toBeInstanceOf(AmbiguousMatchError)
+    await expect(engine.upsert('tasks', { owner: U1 }, { done: true })).rejects.toThrow(
+      `sync: 2 tasks rows match - ${id(1)}, ${id(2)}`
+    )
+    await expect(engine.upsert('tasks', { title: 'x' })).rejects.toThrow('sync: tasks has no index on title')
+    await expect(engine.upsert('tasks', { owner: U1, title: 'x' })).rejects.toThrow(
+      'sync: tasks has no index on owner, title'
+    )
+    await expect(engine.upsert('tasks', { done: false })).rejects.toThrow('sync: tasks has no index on done')
+    await expect(engine.upsert('tasks', { id: id(1), owner: U1 })).rejects.toThrow(
+      'sync: tasks has no index on id, owner'
+    )
+    expect(await engine.pendingCounts()).toMatchObject({ pending: 2 })
+  })
+
+  it('refuses a model it does not sync', async () => {
+    const engine = await client(new FakeServer())
+    await expect(engine.upsert('nope' as 'tasks', { id: id(1) })).rejects.toThrow()
   })
 })

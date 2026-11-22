@@ -39,6 +39,7 @@ describe('@isikk/core/sync', () => {
     expect(Object.keys(sync).sort()).toEqual(
       [
         'AFTER_PREFIX',
+        'AmbiguousMatchError',
         'OfflineModeError',
         'PROTOCOL_HEADER',
         'PROTOCOL_VERSION',
@@ -60,6 +61,8 @@ describe('@isikk/core/sync', () => {
         'expoSQLite',
         'inBounds',
         'materialize',
+        'memoryEngine',
+        'noServer',
         'openSyncEngine',
         'outcomeOf',
         'rebasable',

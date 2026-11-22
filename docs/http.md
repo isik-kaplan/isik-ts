@@ -68,6 +68,16 @@ may keep the old lockfile entry, because the version it sees already satisfies t
 nothing fails until the file is gone. Check that `resolved` for `@isikk/core` in the lockfile is a
 registry URL, not a path.
 
+## freshIdempotencyKey
+
+A new `Idempotency-Key` header, for a write made outside React (in React, `useIdempotencyKey`). One per attempt the person makes - keep it for that attempt's retries rather than calling this again. `freshIdempotencyKey(generate)` takes its own generator; the default is `crypto.randomUUID`.
+
+```typescript
+import { freshIdempotencyKey } from '@isikk/core'
+
+await api.tanks.create(body, { headers: freshIdempotencyKey() })
+```
+
 ## isPreconditionFailed / isPreconditionRequired
 
 Whether a response is a 412 (the `If-Match` sent names a version someone else has replaced) or a 428 (the server needs an `If-Match` and none was sent). Both answer `false` with no response.

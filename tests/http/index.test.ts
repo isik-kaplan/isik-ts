@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   anyVersion,
   etagOf,
+  freshIdempotencyKey,
   idempotencyKey,
   ifMatch,
   isPreconditionFailed,
@@ -95,6 +96,18 @@ describe('etagOf', () => {
     ['no header', { headers: new Headers() }],
   ])('answers null for %s', (_, response) => {
     expect(etagOf(response)).toBeNull()
+  })
+})
+
+describe('freshIdempotencyKey', () => {
+  it('makes a new key each call, a random UUID by default', () => {
+    const first = freshIdempotencyKey()['Idempotency-Key']
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(freshIdempotencyKey()['Idempotency-Key']).not.toBe(first)
+  })
+
+  it('takes the generator', () => {
+    expect(freshIdempotencyKey(() => 'k1')).toEqual({ 'Idempotency-Key': 'k1' })
   })
 })
 

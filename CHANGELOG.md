@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `engine.upsert(model, match, patch)` in `@isikk/core/sync`: changes the one row `match` names, by
+  primary key or exactly one `indexed` entry's fields, or creates it - looked up and written in one
+  transaction, so writes racing a live query never make two rows. Several matches are an
+  `AmbiguousMatchError`. `useSyncedWrite` carries it.
+- `memoryEngine(options)` in `@isikk/core/sync`: an engine for tests, in memory, unstarted, with no
+  server (`noServer`), no lock and no broadcast; any `openSyncEngine` option replaces a default.
+- `freshIdempotencyKey(generate?)` in `@isikk/core`: a new `Idempotency-Key` header outside React.
+- The sync React hooks take `null` for an engine still opening: `useLiveQuery` and
+  `usePendingWrites` are `loading`, `useSyncStatus` and `useSyncProgress` are `null`, and writes and
+  actions reject with `EngineNotOpenError`.
+
+### Fixed
+
+- The sync React hooks refused an engine opened as `openSyncEngine<Tables>` - the setup the docs
+  show - without a cast. Each is now generic over the engine it is given and asks only for the
+  members it calls, so a typed engine, or an app's type around one, keeps its types.
+
+### Changed
+
+- **Breaking (types):** `useLiveQuery`'s and `useSyncedWrite`'s type parameter is the engine's type
+  rather than `SyncEngine<Record<string, Row>>`; `useSyncedWrite` returns `SyncedWrites<E>`, now with
+  `upsert`; `useSyncStatus(null)` is `SyncStatus | null`. Code passing an engine as before compiles
+  unchanged; explicit type arguments need the engine type.
+
 ## [0.26.0] - 2026-11-17
 
 ### Added

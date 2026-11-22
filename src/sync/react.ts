@@ -2,12 +2,44 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 
 import type { PageQuery, PendingCounts, SyncEngine, SyncEvent, SyncProgress, SyncStatus } from './engine'
 import type { DeadLetter, Entry } from './outbox'
-import type { Row } from './protocol'
 
 // The engine reaches components through these. Each takes the engine as its first argument: there is
 // no provider, so where the engine lives - module scope, a context of the app's own - is the app's call.
+//
+// Each is generic over the engine it is given, asking only for the members it calls - none of which
+// depend on the tables - so an engine opened as `openSyncEngine<Tables>`, or an app's own type around
+// one, keeps its types. Each takes `null` for an engine still opening: a hook cannot be called
+// conditionally, so a screen reading the engine from a context would otherwise split into a loading
+// wrapper and a body.
 
-type AnyEngine = SyncEngine<Record<string, Row>>
+type Watched = Pick<SyncEngine, 'subscribe'>
+type Writes = Pick<SyncEngine, 'create' | 'update' | 'remove' | 'upsert'>
+type Writing = { [K in keyof Writes]: unknown }
+type Queue = Pick<
+  SyncEngine,
+  | 'subscribe'
+  | 'pendingCounts'
+  | 'pendingEntries'
+  | 'deadLetters'
+  | 'takeTheirs'
+  | 'keepMine'
+  | 'retryDead'
+  | 'discardDead'
+  | 'exportDead'
+>
+type Status = Pick<SyncEngine, 'subscribeStatus' | 'status'>
+type Progress = Pick<SyncEngine, 'subscribeProgress' | 'progress'>
+
+/** A write through `useSyncedWrite`, or an action of `usePendingWrites`, while the engine is `null`. */
+export class EngineNotOpenError extends Error {
+  constructor() {
+    super('sync: the engine is not open yet')
+    this.name = 'EngineNotOpenError'
+  }
+}
+
+const notOpen = () => Promise.reject(new EngineNotOpenError())
+const LOADING = { data: undefined, error: undefined, loading: true }
 
 export interface LiveQuery<R> {
   data: R | undefined
@@ -17,22 +49,28 @@ export interface LiveQuery<R> {
 
 /**
  * Runs `read` against the local store, and again whenever a model it names changes - from this tab, from
- * another, or from a pull. `models` limits which changes rerun it; by default, any.
+ * another, or from a pull. `models` limits which changes rerun it; by default, any. While `engine` is
+ * `null` it is `loading`, and `read` is not called.
  *
  *     const { data: tasks } = useLiveQuery(engine, (e) => e.query('tasks', { index: ['project'], equals: [id] }), [id])
  */
-export function useLiveQuery<E extends AnyEngine, R>(
-  engine: E,
+export function useLiveQuery<E extends Watched, R>(
+  engine: E | null,
   read: (engine: E) => Promise<R>,
   deps: readonly unknown[],
   options: { models?: readonly string[] } = {}
 ): LiveQuery<R> {
-  const [state, setState] = useState<LiveQuery<R>>({ data: undefined, error: undefined, loading: true })
+  const [state, setState] = useState<LiveQuery<R>>(LOADING)
   const readRef = useRef(read)
   readRef.current = read
   const models = options.models?.join('\u0001')
 
   useEffect(() => {
+    if (engine === null) {
+      // An engine closed for another - a logout - shows nothing of the old one meanwhile.
+      setState(LOADING)
+      return
+    }
     // Only the latest read of a live effect may land: an older one, or one after cleanup, is stale.
     let latest: object | null = null
     const run = () => {
@@ -61,9 +99,26 @@ export function useLiveQuery<E extends AnyEngine, R>(
   return state
 }
 
-/** The engine's writes, stable across renders. Each writes locally at once and queues for the server. */
-export function useSyncedWrite<E extends AnyEngine>(engine: E): Pick<E, 'create' | 'update' | 'remove'> {
-  return useMemo(() => ({ create: engine.create, update: engine.update, remove: engine.remove }), [engine])
+/** What `useSyncedWrite` gives: the engine's writes, typed as the engine types them. */
+export type SyncedWrites<E extends Writing> = Pick<E, keyof Writing>
+
+/**
+ * The engine's writes, stable across renders. Each writes locally at once and queues for the server.
+ * While `engine` is `null`, each rejects with `EngineNotOpenError`.
+ */
+export function useSyncedWrite<E extends Writing>(engine: E | null): SyncedWrites<E> {
+  return useMemo(
+    () =>
+      (engine === null
+        ? { create: notOpen, update: notOpen, remove: notOpen, upsert: notOpen }
+        : {
+            create: engine.create,
+            update: engine.update,
+            remove: engine.remove,
+            upsert: engine.upsert,
+          }) as SyncedWrites<E>,
+    [engine]
+  )
 }
 
 export interface PendingWrites {
@@ -84,22 +139,28 @@ export interface PendingWrites {
 }
 
 const NO_COUNTS: PendingCounts = { pending: 0, sending: 0, conflicts: 0, dead: 0 }
+const EMPTY = {
+  counts: NO_COUNTS,
+  entries: [] as Entry[],
+  conflicts: [] as Entry[],
+  dead: [] as DeadLetter[],
+  loading: true,
+}
 
 /**
  * What has not reached the server: counts, and a page each of queued writes, conflicts and dead letters
- * - never all of them at once - with the actions that resolve them.
+ * - never all of them at once - with the actions that resolve them. While `engine` is `null` it is
+ * `loading` and empty, and each action rejects with `EngineNotOpenError`.
  */
-export function usePendingWrites(engine: AnyEngine, page: PageQuery = {}): PendingWrites {
+export function usePendingWrites(engine: Queue | null, page: PageQuery = {}): PendingWrites {
   const { offset, limit } = page
-  const [state, setState] = useState({
-    counts: NO_COUNTS,
-    entries: [] as Entry[],
-    conflicts: [] as Entry[],
-    dead: [] as DeadLetter[],
-    loading: true,
-  })
+  const [state, setState] = useState(EMPTY)
 
   useEffect(() => {
+    if (engine === null) {
+      setState(EMPTY)
+      return
+    }
     let latest: object | null = null
     const load = () => {
       const mine = {}
@@ -126,6 +187,16 @@ export function usePendingWrites(engine: AnyEngine, page: PageQuery = {}): Pendi
     }
   }, [engine, offset, limit])
 
+  if (engine === null) {
+    return {
+      ...state,
+      takeTheirs: notOpen,
+      keepMine: notOpen,
+      retryDead: notOpen,
+      discardDead: notOpen,
+      exportDead: notOpen,
+    }
+  }
   return {
     ...state,
     takeTheirs: engine.takeTheirs,
@@ -136,12 +207,24 @@ export function usePendingWrites(engine: AnyEngine, page: PageQuery = {}): Pendi
   }
 }
 
-/** The engine's status - online, syncing, paused, the counts - re-rendering when it changes. */
-export function useSyncStatus(engine: AnyEngine): SyncStatus {
-  return useSyncExternalStore(engine.subscribeStatus, engine.status, engine.status)
+const nothing = () => null
+// Stryker disable next-line ArrowFunction: equivalent mutant - React treats an unsubscribe of undefined as none
+const noChanges = () => () => undefined
+
+/**
+ * The engine's status - online, syncing, paused, the counts - re-rendering when it changes. `null` while
+ * `engine` is.
+ */
+export function useSyncStatus(engine: Status): SyncStatus
+export function useSyncStatus(engine: Status | null): SyncStatus | null
+export function useSyncStatus(engine: Status | null): SyncStatus | null {
+  // One getter for the client and the server render alike: the status is the engine's either way.
+  const status = engine?.status ?? nothing
+  return useSyncExternalStore(engine?.subscribeStatus ?? noChanges, status, status)
 }
 
-/** How far the running sync has come - whatever started it - or `null` while none runs. */
-export function useSyncProgress(engine: AnyEngine): SyncProgress | null {
-  return useSyncExternalStore(engine.subscribeProgress, engine.progress, engine.progress)
+/** How far the running sync has come - whatever started it - or `null` while none runs or `engine` is `null`. */
+export function useSyncProgress(engine: Progress | null): SyncProgress | null {
+  const progress = engine?.progress ?? nothing
+  return useSyncExternalStore(engine?.subscribeProgress ?? noChanges, progress, progress)
 }

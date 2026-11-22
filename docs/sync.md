@@ -82,6 +82,7 @@ await engine.count('tasks')
 const task = await engine.create('tasks', { title: 'New', owner: me }) // a uuid7 id unless one is given
 await engine.update('tasks', task.id, { done: true })
 await engine.remove('tasks', task.id)
+await engine.upsert('fills', { tank: tankId }, { litres }) // the one row matching, or a new one
 ```
 
 - A query is by id, or over one of the `indexed` field lists `x-sync` declares, by a prefix (`equals`)
@@ -91,6 +92,12 @@ await engine.remove('tasks', task.id)
   update to a queued create goes into the create; a delete of a queued create cancels both.
 - A write naming a row this device created and has not yet sent - a task's `project` - waits for that
   create, and goes in the same push, after it.
+- `upsert(model, match, patch)` changes the one row `match` names, or creates one from both. It looks
+  up and writes in one transaction, so a second upsert finds the first's row even before a live query
+  shows it: for a row written again and again, a tank's level every few seconds, it never makes two.
+  `match` is the primary key, or exactly the fields of one `indexed` entry, in any order; more than one
+  matching row is an `AmbiguousMatchError`. Creating by `create` after a live query said "none" can
+  make two, since the query lags the writes.
 
 ## What the server answers
 
@@ -182,8 +189,9 @@ An expired session never wipes anything: the queue pauses on `401` and waits for
 Each hook takes the engine first; where it lives is the app's choice.
 
 ```tsx
+const engine = useContext(EngineContext) // SyncEngine<Tables> | null - null while it opens
 const { data: tasks } = useLiveQuery(engine, (e) => e.query('tasks', { index: ['project'], equals: [id] }), [id])
-const { create, update, remove } = useSyncedWrite(engine)
+const { create, update, remove, upsert } = useSyncedWrite(engine)
 const { counts, conflicts, dead, takeTheirs, keepMine, retryDead, discardDead, exportDead } = usePendingWrites(engine, {
   limit: 20,
 })
@@ -193,6 +201,23 @@ const progress = useSyncProgress(engine) // null while no sync runs
 
 `useLiveQuery` reruns on any change to the local store - this tab's, another's, a pull's - or only on
 the `models` it names. `usePendingWrites` pages; it never loads every queued write.
+
+The hooks keep the engine's own types - `openSyncEngine<Tables>`'s, or an app's type around it - and
+each takes `null` for an engine still opening, so a screen needs no loading wrapper around its body:
+`useLiveQuery` and `usePendingWrites` are `loading`, `useSyncStatus` and `useSyncProgress` are `null`,
+and the writes and actions reject with `EngineNotOpenError` until the engine is there.
+
+## Testing
+
+```typescript
+import { memoryEngine } from '@isikk/core/sync'
+
+const engine = await memoryEngine<Tables>({ document: openapi })
+```
+
+An engine in memory, not started, with no server, no Web Lock and no other tab. Reads and writes work
+as in the app and queue; a sync finds the server out of reach at once, never hangs. Any of
+`openSyncEngine`'s options replaces its default - `fetch` to give it a server, `user`, `adapter`.
 
 ## Writing an adapter or a push strategy
 

@@ -108,6 +108,17 @@ export function idempotencyKey(key: string): { 'Idempotency-Key': IdempotencyKey
   return { 'Idempotency-Key': key } as { 'Idempotency-Key': IdempotencyKey } & Keyed
 }
 
+/**
+ * A new `Idempotency-Key` header, for a write made outside React, where `useIdempotencyKey` is not.
+ * One per attempt the person makes: a retry of the same attempt sends the same headers again, so keep
+ * them for the retry rather than calling this twice. `generate` defaults to `crypto.randomUUID`.
+ */
+export function freshIdempotencyKey(
+  generate: () => string = () => crypto.randomUUID()
+): { 'Idempotency-Key': IdempotencyKey } & Keyed {
+  return idempotencyKey(generate())
+}
+
 /** A 412: the `If-Match` sent names a version someone else has since replaced. */
 export function isPreconditionFailed(response: { status: number } | null | undefined): boolean {
   return response?.status === 412
