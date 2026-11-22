@@ -24,8 +24,8 @@ describe('useLiveQuery', () => {
   it('reads, and reads again when the local store changes', async () => {
     const engine = await engineFor()
     const { result } = renderHook(() => useLiveQuery(engine, (e) => e.query('tasks'), []))
-    expect(result.current).toEqual({ data: undefined, error: undefined, loading: true })
-    await waitFor(() => expect(result.current).toEqual({ data: [], error: undefined, loading: false }))
+    expect(result.current).toEqual({ status: 'loading', data: undefined, error: undefined, loading: true })
+    await waitFor(() => expect(result.current).toEqual({ status: 'ready', data: [], error: undefined, loading: false }))
     await act(() => engine.create('tasks', task(id(1))))
     await waitFor(() => expect(result.current.data).toEqual([task(id(1))]))
   })
@@ -68,6 +68,7 @@ describe('useLiveQuery', () => {
     await waitFor(() => expect(result.current.data).toEqual(task(id(1))))
     rerender({ which: 'bad' })
     await waitFor(() => expect(result.current.error).toBeInstanceOf(Error))
+    expect(result.current.status).toBe('failed')
     expect(result.current).toMatchObject({ data: task(id(1)), loading: false })
   })
 
@@ -137,6 +138,8 @@ describe('an engine still opening', () => {
     const engine = await engineFor()
     const { result } = renderHook(() => useLiveQuery(engine, (e) => e.query('tasks'), []))
     expectTypeOf(result.current.data).toEqualTypeOf<Task[] | undefined>()
+    // Ready, the data is there: no `?? []` on a screen.
+    if (result.current.status === 'ready') expectTypeOf(result.current.data).toEqualTypeOf<Task[]>()
     expectTypeOf(renderHook(() => useSyncStatus(engine)).result.current).toEqualTypeOf<ReturnType<Engine['status']>>()
   })
 
@@ -156,12 +159,14 @@ describe('an engine still opening', () => {
         ),
       { initialProps: { current: null as Engine | null } }
     )
-    expect(result.current).toEqual({ data: undefined, error: undefined, loading: true })
+    expect(result.current).toEqual({ status: 'loading', data: undefined, error: undefined, loading: true })
     expect(reads).toBe(0)
     rerender({ current: engine })
-    await waitFor(() => expect(result.current).toEqual({ data: 1, error: undefined, loading: false }))
+    await waitFor(() => expect(result.current).toEqual({ status: 'ready', data: 1, error: undefined, loading: false }))
     rerender({ current: null })
-    await waitFor(() => expect(result.current).toEqual({ data: undefined, error: undefined, loading: true }))
+    await waitFor(() =>
+      expect(result.current).toEqual({ status: 'loading', data: undefined, error: undefined, loading: true })
+    )
     expect(reads).toBe(1)
   })
 
@@ -346,7 +351,7 @@ describe('the hooks, at their edges', () => {
       answers[0](1)
       failures[0](new Error('stale'))
     })
-    expect(result.current).toEqual({ data: 2, error: undefined, loading: false })
+    expect(result.current).toEqual({ status: 'ready', data: 2, error: undefined, loading: false })
   })
 
   it('gives new writes for a new engine', async () => {

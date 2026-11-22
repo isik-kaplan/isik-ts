@@ -200,7 +200,9 @@ const progress = useSyncProgress(engine) // null while no sync runs
 ```
 
 `useLiveQuery` reruns on any change to the local store - this tab's, another's, a pull's - or only on
-the `models` it names. `usePendingWrites` pages; it never loads every queued write.
+the `models` it names. Its `status` is `'loading'` until the first read answers, `'ready'` with
+`data` - typed as present, so a screen needs no `?? []` - or `'failed'` with `error` and the last good
+`data`; a rerun keeps the state it had until it answers. `usePendingWrites` pages; it never loads every queued write.
 
 The hooks keep the engine's own types - `openSyncEngine<Tables>`'s, or an app's type around it - and
 each takes `null` for an engine still opening, so a screen needs no loading wrapper around its body:

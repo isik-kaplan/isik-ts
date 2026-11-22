@@ -28,6 +28,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking (types):** `LiveQuery<R>` is a union told apart by a new `status` -
+  `'loading' | 'ready' | 'failed'` - beside `loading`, `data` and `error`. With `status === 'ready'`,
+  `data` is `R`, not `R | undefined`.
 - **Breaking (types):** `useLiveQuery`'s and `useSyncedWrite`'s type parameter is the engine's type
   rather than `SyncEngine<Record<string, Row>>`; `useSyncedWrite` returns `SyncedWrites<E>`, now with
   `upsert`; `useSyncStatus(null)` is `SyncStatus | null`. Code passing an engine as before compiles

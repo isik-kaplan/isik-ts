@@ -39,13 +39,17 @@ export class EngineNotOpenError extends Error {
 }
 
 const notOpen = () => Promise.reject(new EngineNotOpenError())
-const LOADING = { data: undefined, error: undefined, loading: true }
+const LOADING = { status: 'loading', loading: true, data: undefined, error: undefined } as const
 
-export interface LiveQuery<R> {
-  data: R | undefined
-  error: unknown
-  loading: boolean
-}
+/**
+ * A live query's state, told apart by `status`: `'loading'` until the first read answers, `'ready'`
+ * with `data`, or `'failed'` with the `error` and whatever `data` the last good read gave. A rerun
+ * keeps the state it had until it answers, so a screen never flickers back to loading.
+ */
+export type LiveQuery<R> =
+  | { status: 'loading'; loading: true; data: undefined; error: undefined }
+  | { status: 'ready'; loading: false; data: R; error: undefined }
+  | { status: 'failed'; loading: false; data: R | undefined; error: unknown }
 
 /**
  * Runs `read` against the local store, and again whenever a model it names changes - from this tab, from
@@ -78,10 +82,11 @@ export function useLiveQuery<E extends Watched, R>(
       latest = mine
       readRef.current(engine).then(
         (data) => {
-          if (mine === latest) setState({ data, error: undefined, loading: false })
+          if (mine === latest) setState({ status: 'ready', loading: false, data, error: undefined })
         },
         (error: unknown) => {
-          if (mine === latest) setState((previous) => ({ data: previous.data, error, loading: false }))
+          if (mine === latest)
+            setState((previous) => ({ status: 'failed', loading: false, data: previous.data, error }))
         }
       )
     }
