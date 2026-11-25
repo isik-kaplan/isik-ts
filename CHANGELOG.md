@@ -5,6 +5,44 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Needs isik 0.62.0 or later on the server: the protocol header's default name changed on both sides.
+
+### Added
+
+- `syncPath` on `openSyncEngine`: where the server mounted its sync routes under `baseUrl`, default
+  `'/sync'`. A router under `v0/` is `syncPath: '/v0/sync'`, with `baseUrl` still the API's origin -
+  the resources' schema paths already carry the prefix.
+- `protocolHeader` on `openSyncEngine`, default `'Sync-Protocol'`, matching isik's
+  `SYNC['PROTOCOL_HEADER']`; and `name`, the local database's, BroadcastChannel's and lock's name.
+- `publicNames(options)` and `defaultSyncName(user)` in `@isikk/core`: every browser- or wire-visible
+  name the library uses - sync, `createDjangoFetch`, codegen - with its value and whether it is still
+  the default. The client's half of isik's `check public_names`.
+- A sync route answering `404` pauses the engine with `paused: 'not_found'` and an error naming the
+  URL, instead of failing quietly on every sync.
+
+### Fixed
+
+- `expoSQLite` makes statements and transactions take turns. A statement on the main connection
+  during an exclusive transaction failed with `database is locked` on Android.
+- `openSyncEngine` without `crypto.getRandomValues` - React Native before a polyfill - throws at once,
+  naming `expo-crypto`, instead of at the first write. The engine's `generateKey` and
+  `freshIdempotencyKey` fall back to `getRandomValues` where `randomUUID` is missing, as
+  `useIdempotencyKey` already did.
+
+### Changed
+
+- **Breaking:** the database name is `sync-<user>`, escaped to be safe as a file name, not
+  `isik-sync:<user>`; Android's expo-sqlite read the colon as a URI scheme and could not open it.
+  The old database is not migrated: push pending writes before upgrading, or they stay behind in it.
+- **Breaking (wire):** the protocol header is `Sync-Protocol`, not `Isik-Sync-Protocol`, as in the
+  protocol's fixtures; `protocolHeader` sets another. Upgrade together with isik 0.62.0.
+- **Breaking:** a `PushStrategy`'s context has `syncUrl(path)` and `protocolHeaders` for the sync
+  routes; `context.url('/sync/push')` no longer follows `syncPath`. `PausedReason` gains `not_found`.
+- `createDjangoFetch`'s default correlation header is written `X-Request-Id`, as codegen's is. Header
+  names are case-insensitive, so nothing on the wire changes.
+
 ## [0.27.0] - 2026-11-22
 
 ### Added

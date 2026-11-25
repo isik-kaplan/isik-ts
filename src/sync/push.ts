@@ -1,12 +1,15 @@
 import { type ConflictReader, readConflict, retryAfterOf } from '../http'
 import type { PushEntry, PushResult, Row, XSync } from './protocol'
-import { PROTOCOL_HEADER, PROTOCOL_VERSION } from './protocol'
 
 /** What a push strategy is given to reach the server. */
 export interface PushContext {
   fetch: typeof fetch
-  /** The URL of a sync endpoint, such as `/sync/push`, or a REST path, such as a resource's `path`. */
+  /** The URL of a REST path, such as a resource's `path`. */
   url(path: string): string
+  /** The URL of a sync route, such as `/push`, under the engine's `syncPath`. */
+  syncUrl(path: string): string
+  /** The protocol version header, to send with a request to a sync route. */
+  protocolHeaders: Record<string, string>
   resources: ReadonlyMap<string, XSync>
 }
 
@@ -40,11 +43,11 @@ async function refusalOf(response: Response): Promise<PushResponse> {
   }
 }
 
-/** Every entry in one request to `/sync/push`. */
+/** Every entry in one request to the sync route `push`. */
 export const batchPush: PushStrategy = async (entries, context) => {
-  const response = await context.fetch(context.url('/sync/push'), {
+  const response = await context.fetch(context.syncUrl('/push'), {
     method: 'POST',
-    headers: { [PROTOCOL_HEADER]: String(PROTOCOL_VERSION), 'Content-Type': 'application/json' },
+    headers: { ...context.protocolHeaders, 'Content-Type': 'application/json' },
     body: JSON.stringify({ entries }),
   })
   if (response.status !== 200) return refusalOf(response)
@@ -58,7 +61,7 @@ export interface RestPushOptions {
 }
 
 /**
- * Each entry as its own REST request, one after another, for a server without `/sync/push`. A 429 or a
+ * Each entry as its own REST request, one after another, for a server without a sync `push` route. A 429 or a
  * protocol refusal stops the run; what ran before it keeps its results.
  */
 export function createRestPush({ conflictOf = readConflict }: RestPushOptions = {}): PushStrategy {

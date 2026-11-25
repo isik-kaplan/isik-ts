@@ -120,7 +120,7 @@ function PayButton({ amount }: { amount: number }) {
 - `keyFor()` with no argument keys a write with no body.
 - `headerFor(payload)` is `keyFor` as the header, `{ 'Idempotency-Key': key }`, branded `Keyed` for a client method that requires one (see [Branded headers](#branded-headers)). `keyFor` answers an `IdempotencyKey`, which is still a string wherever one is taken.
 - Placing the header is the caller's - every client places it differently.
-- The default key is a v4 UUID: `crypto.randomUUID()` where there is one, and one built from `crypto.getRandomValues()` where there is not - a page on plain http behind a hostname or a LAN IP is not a secure context, and has no `randomUUID`. Bare Hermes has neither, and minting a key there throws an error naming `generateKey`; pass one, or install `react-native-get-random-values`: `useIdempotencyKey({ generateKey: uuid })`.
+- The default key is a v4 UUID: `crypto.randomUUID()` where there is one, and one built from `crypto.getRandomValues()` where there is not - a page on plain http behind a hostname or a LAN IP is not a secure context, and has no `randomUUID`. Bare Hermes has neither, and minting a key there throws an error naming `generateKey`; pass one, or install `expo-crypto` or `react-native-get-random-values`: `useIdempotencyKey({ generateKey: uuid })`.
 - Payloads are compared by `JSON.stringify`. A reordered object gets a new key, which is harmless. A `File` reads as `{}`, so a multipart form passes its own snapshot - file names and sizes, say - as the payload. A `BigInt` or a cycle throws.
 
 ### useIdempotencyKeyOf

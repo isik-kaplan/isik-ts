@@ -1,9 +1,11 @@
 import { retryAfterOf } from '../http'
+import { DEFAULT_SYNC_PATH, DEFAULT_SYNC_PROTOCOL_HEADER, defaultSyncName } from '../names'
+import { hasRandomValues, noRandomValues, randomUUID } from '../random'
 import { AFTER_PREFIX, encodeKey } from './keys'
 import type { DeadLetter, DeadReason, Entry, ServerCopy } from './outbox'
 import { materialize, outcomeOf, referencesOf, rowKeyOf, selectBatch } from './outbox'
 import type { Capabilities, Change, ChangesPage, PushEntry, PushResult, PushTooLarge, Row, XSync } from './protocol'
-import { PROTOCOL_HEADER, PROTOCOL_VERSION, resourcesOf, scopeOf } from './protocol'
+import { PROTOCOL_VERSION, resourcesOf, scopeOf } from './protocol'
 import type { PushStrategy } from './push'
 import { batchPush } from './push'
 import type { IndexValues, Store, StoreAdapter, StoreTx, TableDef } from './store'
@@ -105,7 +107,8 @@ export class OfflineModeError extends Error {
   }
 }
 
-export type PausedReason = 'unauthorized' | 'unsupported' | 'precondition_required'
+/** `not_found`: a sync route answered 404 - `baseUrl` or `syncPath` names no sync routes. */
+export type PausedReason = 'unauthorized' | 'unsupported' | 'precondition_required' | 'not_found'
 
 /** `offline`: chosen with `goOffline()` - reads and writes stay local, and nothing reaches the network. */
 export type SyncMode = 'online' | 'offline'
@@ -183,8 +186,24 @@ export interface SyncEngineOptions {
   /** The OpenAPI document whose `x-sync` extensions name the resources. Or `resources`. */
   document?: unknown
   resources?: readonly XSync[]
-  /** Where `/sync/...` and the resources' paths are resolved: the API's origin and prefix. */
+  /**
+   * The API's origin: each resource's path from the schema - `/v0/tasks/` - is resolved against it,
+   * and so is `syncPath`. A prefix the schema's paths already carry does not belong here.
+   */
   baseUrl: string
+  /**
+   * Where the server mounted its sync routes, under `baseUrl`: `capabilities`, `changes` and `push`
+   * hang off it. Default `'/sync'`; a router under `v0/` is `'/v0/sync'`.
+   */
+  syncPath?: string
+  /** The header that names the protocol version, on requests and responses. Default `'Sync-Protocol'`. */
+  protocolHeader?: string
+  /**
+   * The local database's name, and its BroadcastChannel's and lock's. Default `sync-<user>`, escaped to
+   * be safe as a file name. Two apps on one origin must give different ones. A file-backed adapter
+   * names its file after it, so keep it to `A-Z a-z 0-9 . - _`.
+   */
+  name?: string
   /** Default: the global fetch, looked up at call time. */
   fetch?: typeof fetch
   /** How the outbox reaches the server. Default `batchPush`. */
@@ -211,7 +230,12 @@ export interface SyncEngineOptions {
   locks?: LockManager | null
   /** Tell other tabs of changes. Default: when `BroadcastChannel` exists. */
   broadcast?: boolean
+  /**
+   * Default: a UUIDv7. Like `generateKey`'s default, it needs `crypto.getRandomValues`, which React
+   * Native lacks until a polyfill - expo-crypto - is installed; without one, the engine will not open.
+   */
   generateId?: () => string
+  /** The `Idempotency-Key` of each write. Default: a v4 UUID. */
   generateKey?: () => string
   now?: () => number
 }
@@ -233,11 +257,18 @@ export class SyncUnreachableError extends Error {
 /** Syncing stopped until `resume()`: the server refused the user, or this client's protocol. */
 export class SyncPausedError extends Error {
   readonly reason: PausedReason
-  constructor(reason: PausedReason) {
-    super(`sync: paused (${reason})`)
+  constructor(reason: PausedReason, detail?: string) {
+    super(detail === undefined ? `sync: paused (${reason})` : `sync: paused (${reason}): ${detail}`)
     this.name = 'SyncPausedError'
     this.reason = reason
   }
+}
+
+function notFound(url: string): SyncPausedError {
+  return new SyncPausedError(
+    'not_found',
+    `${url} answered 404 - is the sync router mounted there? Set syncPath to where it is, and baseUrl to the API's origin`
+  )
 }
 
 /** One sync's bounds and counts. */
@@ -288,13 +319,20 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
     options.resources !== undefined ? options.resources.map((r) => [r.model, r]) : resourcesOf(options.document)
   )
   const now = options.now ?? (() => Date.now())
+  // Fail at once rather than at the first write, which is where a missing polyfill would otherwise show.
+  if ((options.generateId === undefined || options.generateKey === undefined) && !hasRandomValues()) {
+    throw noRandomValues('openSyncEngine', 'generateId and generateKey')
+  }
   const generateId = options.generateId ?? (() => uuid7(now()))
-  const generateKey = options.generateKey ?? (() => crypto.randomUUID())
+  const generateKey = options.generateKey ?? (() => randomUUID('openSyncEngine', 'generateKey'))
   const baseFetch: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init))
   const strategy = options.push ?? batchPush
   const { debounce, interval, backoff } = options
-  const dbName = `isik-sync:${options.user}`
+  const dbName = options.name ?? defaultSyncName(options.user)
   const url = (path: string) => options.baseUrl.replace(/\/+$/, '') + path
+  const syncPath = (options.syncPath ?? DEFAULT_SYNC_PATH).replace(/\/+$/, '')
+  const syncUrl = (path: string) => url(syncPath + path)
+  const protocolHeaders = () => ({ [options.protocolHeader ?? DEFAULT_SYNC_PROTOCOL_HEADER]: String(PROTOCOL_VERSION) })
 
   const rowTables: TableDef[] = [...resources.values()].map((resource) => ({
     name: tableOf(resource.model),
@@ -773,9 +811,10 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
 
   // ---------------------------------------------------------------- the network
 
+  /** A request to a sync route: `path` is under `syncPath`. */
   async function request(path: string, init: RequestInit): Promise<Response> {
     try {
-      const response = await baseFetch(url(path), init)
+      const response = await baseFetch(syncUrl(path), init)
       setStatus({ online: true })
       return response
     } catch (error) {
@@ -784,7 +823,8 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
     }
   }
 
-  async function refusal(response: Response): Promise<never> {
+  async function refusal(response: Response, path: string): Promise<never> {
+    if (response.status === 404) throw notFound(syncUrl(path))
     // Stryker disable next-line ArrowFunction: a body that is not JSON reads as no code either way
     const body: { code?: unknown } = await response.json().catch(() => ({}))
     if (response.status === 400 && body?.code === 'sync_protocol_unsupported') {
@@ -801,8 +841,8 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
 
   async function limits() {
     if (serverLimits === undefined && strategy === batchPush) {
-      const response = await request('/sync/capabilities', { headers: { [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) } })
-      if (response.status !== 200) await refusal(response)
+      const response = await request('/capabilities', { headers: protocolHeaders() })
+      if (response.status !== 200) await refusal(response, '/capabilities')
       serverLimits = ((await response.json()) as Capabilities).push
     }
     // The smaller of the project's limit and the server's; neither has one by default.
@@ -954,10 +994,10 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
       if (state.cursor !== null) params.set('cursor', state.cursor)
       if (options.pageSize !== undefined) params.set('limit', String(options.pageSize))
       for (const model of state.resnapshot) params.append('snapshot', model)
-      const headers: Record<string, string> = { [PROTOCOL_HEADER]: String(PROTOCOL_VERSION) }
+      const headers: Record<string, string> = protocolHeaders()
       const quiet = state.resnapshot.length === 0 && state.feed !== null && state.feed.cursor === state.cursor
       if (quiet) headers['If-None-Match'] = (state.feed as NonNullable<State['feed']>).etag
-      const response = await request(`/sync/changes?${params}`, { headers })
+      const response = await request(`/changes?${params}`, { headers })
       if (response.status === 304) return
       if (response.status === 410) {
         // Past retention: start over from a full snapshot, which stages beside what is shown.
@@ -968,7 +1008,7 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
         })
         continue
       }
-      if (response.status !== 200) await refusal(response)
+      if (response.status !== 200) await refusal(response, '/changes')
       const page = (await response.json()) as ChangesPage
       const seen = await applyPage(page, state.cursor, response.headers.get('ETag'))
       run.received += seen.live
@@ -1031,7 +1071,13 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
       try {
         response = await strategy(
           selected.map((s) => s.wire),
-          { fetch: (input, init) => baseFetch(input, init), url, resources }
+          {
+            fetch: (input, init) => baseFetch(input, init),
+            url,
+            syncUrl,
+            protocolHeaders: protocolHeaders(),
+            resources,
+          }
         )
         setStatus({ online: true })
       } catch (error) {
@@ -1056,6 +1102,7 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
         if (code === 400 && (body as { code?: string } | null)?.code === 'sync_protocol_unsupported')
           throw new SyncPausedError('unsupported')
         if (code === 401 || code === 403) throw new SyncPausedError('unauthorized')
+        if (code === 404) throw notFound(syncUrl('/push'))
         if (code === 429 || code >= 500) throw new SyncUnreachableError(code, retryAfter)
         throw new Fatal(`sync: the push was refused with ${code}`)
       }

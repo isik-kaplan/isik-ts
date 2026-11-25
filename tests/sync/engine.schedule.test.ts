@@ -256,7 +256,7 @@ describe('syncing', () => {
     } as unknown as LockManager
     const engine = await client(server, U1, { locks })
     await engine.sync()
-    expect(names).toEqual([`isik-sync:${U1}`])
+    expect(names).toEqual([`sync-${U1}`])
   })
 
   it('uses navigator.locks when there is one, and a lock of its own when not', async () => {

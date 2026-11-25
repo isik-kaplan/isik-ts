@@ -26,7 +26,7 @@ function scripted(server: FakeServer, override: Override = () => undefined) {
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Isik-Sync-Protocol': '1', ...headers } })
+  new Response(JSON.stringify(body), { status, headers: { 'Sync-Protocol': '1', ...headers } })
 
 /** A strategy that answers with `results(entries)` and records what it was handed. */
 function answering(results: (entries: PushEntry[]) => PushResult[]) {

@@ -26,7 +26,7 @@ function counting(server: FakeServer, fail: (path: string) => Response | null = 
 }
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Isik-Sync-Protocol': '1' } })
+  new Response(JSON.stringify(body), { status, headers: { 'Sync-Protocol': '1' } })
 
 /** A fetch whose feed answers are `pages`, in order, and whose pushes go to `server`. */
 function scripted(server: FakeServer, pages: unknown[]) {
@@ -414,7 +414,7 @@ describe('progress', () => {
     const adapter = createMemoryAdapter()
     const first = await client(server, U1, { adapter })
     first.close()
-    const store = await adapter.open(`isik-sync:${U1}`, [{ name: 'meta', indexes: [] }])
+    const store = await adapter.open(`sync-${U1}`, [{ name: 'meta', indexes: [] }])
     await store.transaction(['meta'], 'readwrite', async (tx) => {
       const state = (await tx.get<Record<string, unknown>>('meta', 'state')) as Record<string, unknown>
       await tx.put('meta', 'state', { ...state, cursor: 'c0', open: [{ scope: null, model: null }] })

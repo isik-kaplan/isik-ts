@@ -1,4 +1,6 @@
 import { getCookie } from '../cookies'
+import { DEFAULT_CORRELATION_HEADER, DEFAULT_CSRF_COOKIE_NAME, DEFAULT_CSRF_HEADER_NAME } from '../names'
+import { randomUUID } from '../random'
 
 const DAYS = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)'
 const LONG_DAYS = '(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)'
@@ -111,10 +113,11 @@ export function idempotencyKey(key: string): { 'Idempotency-Key': IdempotencyKey
 /**
  * A new `Idempotency-Key` header, for a write made outside React, where `useIdempotencyKey` is not.
  * One per attempt the person makes: a retry of the same attempt sends the same headers again, so keep
- * them for the retry rather than calling this twice. `generate` defaults to `crypto.randomUUID`.
+ * them for the retry rather than calling this twice. `generate` defaults to a v4 UUID, from
+ * `crypto.randomUUID`, or `crypto.getRandomValues` where that is missing.
  */
 export function freshIdempotencyKey(
-  generate: () => string = () => crypto.randomUUID()
+  generate: () => string = () => randomUUID('freshIdempotencyKey', 'generate')
 ): { 'Idempotency-Key': IdempotencyKey } & Keyed {
   return idempotencyKey(generate())
 }
@@ -213,7 +216,7 @@ export interface DjangoFetchOptions {
    * names its own. A hint for grouping, never an id the API records a request under.
    */
   correlationId?: string
-  /** Default `'X-Request-ID'`, the header isik's `REQUEST_ID_HEADER` reads. */
+  /** Default `'X-Request-Id'`, the header isik's `REQUEST_ID_HEADER` reads. */
   correlationHeader?: string
   /** The fetch to wrap. Default: the global one, looked up at call time. */
   baseFetch?: typeof fetch
@@ -247,11 +250,11 @@ function originOf(url: string, base?: string): string | undefined {
 export function createDjangoFetch(options: DjangoFetchOptions): typeof fetch {
   const {
     baseUrl,
-    csrfCookieName = 'csrftoken',
-    csrfHeaderName = 'X-CSRFToken',
+    csrfCookieName = DEFAULT_CSRF_COOKIE_NAME,
+    csrfHeaderName = DEFAULT_CSRF_HEADER_NAME,
     cookieHeader,
     correlationId,
-    correlationHeader = 'X-Request-ID',
+    correlationHeader = DEFAULT_CORRELATION_HEADER,
     baseFetch = (input, init) => fetch(input, init),
     credentials = 'include',
     primeUrl,

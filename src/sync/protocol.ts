@@ -1,8 +1,11 @@
+import { DEFAULT_SYNC_PROTOCOL_HEADER } from '../names'
+
 // The wire protocol's shapes and names, version 1. The prose that governs them is
 // protocol/sync/v1/PROTOCOL.md in this repository; a server pins the same directory.
 
 export const PROTOCOL_VERSION = 1
-export const PROTOCOL_HEADER = 'Isik-Sync-Protocol'
+/** The protocol header's default name; `openSyncEngine`'s `protocolHeader` renames it. */
+export const PROTOCOL_HEADER = DEFAULT_SYNC_PROTOCOL_HEADER
 
 export type ColumnType = 'string' | 'integer' | 'number' | 'boolean' | 'uuid' | 'datetime' | 'date' | 'json'
 

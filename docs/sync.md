@@ -49,20 +49,42 @@ const engine = await openSyncEngine<Tables>({
 })
 ```
 
+React Native has no Web Crypto until a polyfill provides it: the engine's ids and `Idempotency-Key`s
+are drawn from `crypto.getRandomValues`. Install `expo-crypto` (or
+`react-native-get-random-values`) and import it before the engine opens; without it, `openSyncEngine`
+throws at once, naming the polyfill, unless `generateId` and `generateKey` are both given.
+
+`expoSQLite` makes statements and transactions take turns. expo-sqlite runs an exclusive
+transaction on a connection of its own, and a statement on the main connection meanwhile would fail
+with `database is locked`.
+
 `createMemoryAdapter()` keeps everything in memory: for tests, and for server rendering.
 
-| option      | default                        |                                                                                                            |
-| ----------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `push`      | `batchPush`                    | `restPush` replays each write through its REST endpoint instead; a project can pass its own `PushStrategy` |
-| `batchSize` | none                           | the most writes one push carries; the server's advertised limit caps it too                                |
-| `pageSize`  | the server's                   | the feed's `limit`                                                                                         |
-| `debounce`  | off                            | how long after a local write a sync starts                                                                 |
-| `interval`  | off                            | how often to sync while visible; `0` is off too                                                            |
-| `backoff`   | off                            | `{ base, max }`: the wait before retrying a failure, doubling; off, the next trigger retries               |
-| `locks`     | `navigator.locks`              | `null` keeps the lock to the page                                                                          |
-| `broadcast` | when `BroadcastChannel` exists | tell other tabs of changes                                                                                 |
+| option           | default                        |                                                                                                               |
+| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `syncPath`       | `'/sync'`                      | where the server mounted its sync routes under `baseUrl`: a router under `v0/` is `'/v0/sync'`                |
+| `protocolHeader` | `'Sync-Protocol'`              | the header naming the protocol version; the server's setting must match                                       |
+| `name`           | `sync-<user>`                  | the local database's, BroadcastChannel's and Web Lock's name; two apps on one origin must give different ones |
+| `push`           | `batchPush`                    | `restPush` replays each write through its REST endpoint instead; a project can pass its own `PushStrategy`    |
+| `batchSize`      | none                           | the most writes one push carries; the server's advertised limit caps it too                                   |
+| `pageSize`       | the server's                   | the feed's `limit`                                                                                            |
+| `debounce`       | off                            | how long after a local write a sync starts                                                                    |
+| `interval`       | off                            | how often to sync while visible; `0` is off too                                                               |
+| `backoff`        | off                            | `{ base, max }`: the wait before retrying a failure, doubling; off, the next trigger retries                  |
+| `locks`          | `navigator.locks`              | `null` keeps the lock to the page                                                                             |
+| `broadcast`      | when `BroadcastChannel` exists | tell other tabs of changes                                                                                    |
 
-There is no default batch size: the server says what it takes (`GET /sync/capabilities`, or a `413`),
+`baseUrl` is the API's origin, not the router's mount point: each resource is requested at `baseUrl`
+plus its path in the schema (`/v0/tasks/`), so a prefix there would be doubled. The sync routes are
+`baseUrl` + `syncPath` + `/capabilities`, `/changes` and `/push`; a server can mount them anywhere,
+and `syncPath` says where. If one answers `404`, the engine pauses (`paused: 'not_found'`) with an
+error naming the URL it tried, rather than retrying a route that is not there.
+
+The default `name` is safe as a file name: each character of the user outside `A-Z a-z 0-9 . -` is
+escaped. A `name` of the project's own goes into the file name as given, so keep it to those
+characters and `_`.
+
+There is no default batch size: the server says what it takes (`GET <syncPath>/capabilities`, or a `413`),
 and the project may say less. Nor are there default timings: how soon after a write, how often, and how
 long to wait after a failure are the project's to set, and a trigger left unset never fires. A server's
 `Retry-After` is honoured whether or not `backoff` is set.
@@ -108,6 +130,7 @@ await engine.upsert('fills', { tank: tankId }, { litres }) // the one row matchi
 | `412`, my fields changed   | frozen as a conflict, with the server's row beside it: `takeTheirs(seq)`, `keepMine(seq)`                |
 | `400`, `403`, `404`, `409` | a dead letter, with the errors: `retryDead(seq)`, `discardDead(seq)`, `exportDead()`; the row rolls back |
 | `401`                      | the queue pauses until `resume()` - after a fresh login                                                  |
+| `404` from the sync route  | the queue pauses (`not_found`): `baseUrl` or `syncPath` is wrong                                         |
 | `428`                      | the queue stops: the client sent a write without its etag, a bug                                         |
 | `5xx`, `429`, no answer    | kept, and sent again on the next sync - under the same key when no answer came, so it cannot run twice   |
 
@@ -226,4 +249,6 @@ as in the app and queue; a sync finds the server out of reach at once, never han
 An adapter implements `StoreAdapter`: string-keyed records with string index values, ranges over
 them, and transactions that end once a macrotask passes with no operation outstanding (IndexedDB's
 rule - `createTxGuard` gives it to a backend without one). A push strategy is
-`(entries, context) => Promise<{ results, refused? }>`.
+`(entries, context) => Promise<{ results, refused? }>`. `context.url(path)` resolves a REST path,
+`context.syncUrl('/push')` a sync route under `syncPath`, and `context.protocolHeaders` is the header to
+send with it.

@@ -1,3 +1,4 @@
+import { DEFAULT_CORRELATION_HEADER } from '../names'
 import { emit } from './emit'
 import { type KeyRule, modelOf, renamed } from './model'
 
@@ -53,7 +54,7 @@ export function generateClient(document: unknown, options: GenerateOptions = {})
     code: emit(model, {
       types: options.types ?? './schema',
       keys,
-      correlationHeader: options.correlationHeader ?? 'X-Request-Id',
+      correlationHeader: options.correlationHeader ?? DEFAULT_CORRELATION_HEADER,
       source: options.source,
     }),
     warnings: model.warnings,

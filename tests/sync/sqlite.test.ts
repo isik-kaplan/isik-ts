@@ -85,6 +85,60 @@ describe('expoSQLite', () => {
     await db.close()
   })
 
+  it('makes a statement wait for an open transaction, and the next transaction for a statement', async () => {
+    const order: string[] = []
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const handle: ExpoSQLiteDatabase = {
+      async runAsync(sql) {
+        order.push(`run ${sql}`)
+      },
+      async getAllAsync<T>(sql: string) {
+        order.push(`all ${sql}`)
+        return [] as T[]
+      },
+      async withExclusiveTransactionAsync(task) {
+        order.push('begin')
+        await task(handle)
+        order.push('commit')
+      },
+      async closeAsync() {
+        order.push('close')
+      },
+    }
+    const db = await expoSQLite({
+      openDatabaseAsync: async () => handle,
+      deleteDatabaseAsync: async () => undefined,
+    }).openDatabase('x')
+    const transaction = db.transaction(async (q) => {
+      await q.run('inside')
+      await held
+      return 'done'
+    })
+    const run = db.run('outside')
+    const all = db.all('SELECT')
+    const next = db.transaction(async (q) => q.all('again'))
+    const closed = db.close()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(order).toEqual(['begin', 'run inside'])
+    release()
+    expect(await transaction).toBe('done')
+    await Promise.all([run, all, next, closed])
+    expect(order).toEqual([
+      'begin',
+      'run inside',
+      'commit',
+      'run outside',
+      'all SELECT',
+      'begin',
+      'all again',
+      'commit',
+      'close',
+    ])
+  })
+
   it('swallows a failure to close', async () => {
     const adapter = createSQLiteAdapter({
       openDatabase: async () => ({

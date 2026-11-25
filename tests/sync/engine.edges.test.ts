@@ -21,7 +21,7 @@ afterEach(() => {
 const TEAM8 = '0190a000-0000-7000-8000-b00000000008'
 const note = (n: number, team = TEAM7) => ({ id: id(n), team, body: `note ${n}` })
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Isik-Sync-Protocol': '1', ...headers } })
+  new Response(JSON.stringify(body), { status, headers: { 'Sync-Protocol': '1', ...headers } })
 const page = (changes: Change[], cursor = 'c', more = false) => json(200, { changes, cursor, has_more: more })
 const up = (model: string, data: { id: string } & Record<string, unknown>, etag = `"${data.id}"`): Change => ({
   op: 'upsert',

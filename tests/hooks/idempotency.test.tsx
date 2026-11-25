@@ -143,7 +143,7 @@ describe('useIdempotencyKey', () => {
       expect(() => result.current.keyFor()).toThrow(
         new TypeError(
           'useIdempotencyKey: this runtime has neither crypto.randomUUID nor crypto.getRandomValues - pass ' +
-            '`generateKey`, or install a polyfill such as react-native-get-random-values'
+            '`generateKey`, or install a polyfill: expo-crypto, or react-native-get-random-values, in React Native'
         )
       )
     })

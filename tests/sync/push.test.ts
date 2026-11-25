@@ -22,6 +22,8 @@ function contextFor(...responses: (Response | Error)[]) {
       return next
     }) as unknown as typeof fetch,
     url: (path) => `https://api.test${path}`,
+    syncUrl: (path) => `https://api.test/sync${path}`,
+    protocolHeaders: { 'Sync-Protocol': '1' },
     resources: new Map(Object.values(MODELS).map((x) => [x.model, x])),
   }
   return { context, calls }
@@ -43,7 +45,7 @@ describe('batchPush', () => {
       {
         url: 'https://api.test/sync/push',
         method: 'POST',
-        headers: { 'Isik-Sync-Protocol': '1', 'Content-Type': 'application/json' },
+        headers: { 'Sync-Protocol': '1', 'Content-Type': 'application/json' },
         body: JSON.stringify({ entries: [create] }),
       },
     ])

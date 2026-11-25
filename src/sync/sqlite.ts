@@ -1,5 +1,5 @@
 import type { CountQuery, RangeQuery, Store, StoreAdapter, StoreTx, TableDef } from './store'
-import { createTxGuard } from './store'
+import { createMutex, createTxGuard } from './store'
 
 export type SQLiteValue = string | number | null
 
@@ -228,21 +228,30 @@ function queriesOf(db: ExpoSQLiteDatabase): SQLiteQueries {
 /**
  * The adapter's options for expo-sqlite: `createSQLiteAdapter(expoSQLite(SQLite))` with
  * `import * as SQLite from 'expo-sqlite'`. Nothing here imports expo-sqlite itself.
+ *
+ * expo-sqlite runs an exclusive transaction on a connection of its own, and a statement on the main
+ * connection meanwhile fails at once with `database is locked`. So statements and transactions take
+ * turns: one waits for the other rather than racing it.
  */
 export function expoSQLite(module: ExpoSQLiteModule): SQLiteAdapterOptions {
   return {
     async openDatabase(name) {
       const db = await module.openDatabaseAsync(`${name}.db`)
+      const exclusive = createMutex()
+      const main = queriesOf(db)
       return {
-        ...queriesOf(db),
-        async transaction<T>(fn: (queries: SQLiteQueries) => Promise<T>) {
-          let result: T | undefined
-          await db.withExclusiveTransactionAsync(async (txn) => {
-            result = await fn(queriesOf(txn))
+        run: (sql, params) => exclusive(() => main.run(sql, params)),
+        all: <T>(sql: string, params?: readonly SQLiteValue[]) => exclusive(() => main.all<T>(sql, params)),
+        transaction<T>(fn: (queries: SQLiteQueries) => Promise<T>) {
+          return exclusive(async () => {
+            let result: T | undefined
+            await db.withExclusiveTransactionAsync(async (txn) => {
+              result = await fn(queriesOf(txn))
+            })
+            return result as T
           })
-          return result as T
         },
-        close: () => db.closeAsync(),
+        close: () => exclusive(() => db.closeAsync()),
       }
     },
     deleteDatabase: (name) => module.deleteDatabaseAsync(`${name}.db`),

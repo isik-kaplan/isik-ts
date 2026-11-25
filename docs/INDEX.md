@@ -19,6 +19,7 @@ Framework-agnostic, no peer dependencies beyond `date-fns`.
 - [console.md](console.md) - `createConsoleDebugSwitch`
 - [colors.md](colors.md) - `generateTailwindColorScale`, `generateNamedTailwindColorScale`, `hexToHSLTriplet`
 - [http.md](http.md) - `createDjangoFetch`, `nameFetchFailures`, `retryAfterOf`, `etagOf`, `freshIdempotencyKey`, `ifMatch`, `anyVersion`, `idempotencyKey`, `isPreconditionFailed`, `isPreconditionRequired`, `readConflict`, and the `Versioned` / `Keyed` / `IdempotencyKey` brands
+- [names.md](names.md) - `publicNames`, `defaultSyncName`: every browser- or wire-visible name, its option and its default
 
 ## React (`@isikk/core/hooks`)
 

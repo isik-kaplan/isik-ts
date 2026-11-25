@@ -25,7 +25,7 @@ function recording(
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Isik-Sync-Protocol': '1', ...headers } })
+  new Response(JSON.stringify(body), { status, headers: { 'Sync-Protocol': '1', ...headers } })
 
 describe('pulling', () => {
   it('takes a first snapshot in pages, then the live feed, and asks with If-None-Match once quiet', async () => {
@@ -38,7 +38,7 @@ describe('pulling', () => {
     expect(feed().map((r) => r.query.get('limit'))).toEqual(['2', '2', '2'])
     expect(feed()[0].query.has('cursor')).toBe(false)
     expect(feed()[1].query.get('cursor')).toBeTruthy()
-    expect(feed()[0].headers.get('Isik-Sync-Protocol')).toBe('1')
+    expect(feed()[0].headers.get('Sync-Protocol')).toBe('1')
 
     await engine.sync()
     await engine.sync()

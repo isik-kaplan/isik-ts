@@ -109,6 +109,22 @@ describe('freshIdempotencyKey', () => {
   it('takes the generator', () => {
     expect(freshIdempotencyKey(() => 'k1')).toEqual({ 'Idempotency-Key': 'k1' })
   })
+
+  it('builds the UUID from getRandomValues where randomUUID is missing, and names the polyfill without either', () => {
+    const real = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: (bytes: Uint8Array) => real.getRandomValues(bytes) })
+    try {
+      expect(freshIdempotencyKey()['Idempotency-Key']).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+      )
+      vi.stubGlobal('crypto', undefined)
+      expect(() => freshIdempotencyKey()).toThrow(
+        /^freshIdempotencyKey: .* pass `generate`, or install a polyfill: expo-crypto/
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe('readConflict', () => {

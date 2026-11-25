@@ -70,7 +70,7 @@ registry URL, not a path.
 
 ## freshIdempotencyKey
 
-A new `Idempotency-Key` header, for a write made outside React (in React, `useIdempotencyKey`). One per attempt the person makes - keep it for that attempt's retries rather than calling this again. `freshIdempotencyKey(generate)` takes its own generator; the default is `crypto.randomUUID`.
+A new `Idempotency-Key` header, for a write made outside React (in React, `useIdempotencyKey`). One per attempt the person makes - keep it for that attempt's retries rather than calling this again. `freshIdempotencyKey(generate)` takes its own generator; the default is a v4 UUID from `crypto.randomUUID`, or from `crypto.getRandomValues` where that is missing. React Native has neither until a polyfill is installed - `expo-crypto` - and without one the call throws, naming it.
 
 ```typescript
 import { freshIdempotencyKey } from '@isikk/core'
@@ -119,7 +119,7 @@ const serverApi = createClient<paths>({
 - **Only to the API.** The `Cookie` header, the CSRF token and `credentials` go only to `baseUrl`'s origin. A request this fetch makes anywhere else carries none of them. `forwardTo: ['https://auth.example.com']` names other origins instead, and `forwardTo: 'any'` turns the check off. A relative URL is resolved against the page, so on the server, where there is none, it is never trusted.
 - **Correlation.** On the server, `correlationId` is the incoming request's id, read from its
   headers just as the cookies are: `createDjangoFetch({ baseUrl, cookieHeader, correlationId })`.
-  It's sent to the API as `X-Request-ID` (`correlationHeader` renames it) on every trusted request
+  It's sent to the API as `X-Request-Id` (`correlationHeader` renames it) on every trusted request
   that doesn't name its own, so a render and the API calls it causes share one id, even when the
   server reaches Django directly rather than through the edge. It's a hint for grouping: isik
   records each request under an id it mints itself. isik accepts a UUID only (hyphenated, or 32 hex
