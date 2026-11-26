@@ -5,7 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.28.1] - 2026-11-26
+
+Take this if you call `createDjangoFetch` from Next server code: under 0.28.0 and earlier, a
+sign-out redirect raised inside a wrapped fetch was swallowed, so a session that should have gone
+back to the login page rendered as signed out instead.
 
 ### Fixed
 
