@@ -135,6 +135,8 @@ const serverApi = createClient<paths>({
 
 Wraps a fetch so a network failure names the call that failed. undici's own `fetch failed` carries only its own frames, so Next's error digest reads every network failure alike without it.
 
+Only a network failure is named: fetch reports one as a `TypeError`. Every other error is rethrown as it is - an abort, an app's own error, and the errors a framework throws for control flow. Next's `redirect()`, `notFound()` and `forbidden()` work only while their error keeps its identity, so a fetch wrapper that redirects (an auto-logout, say) still redirects when it is wrapped in turn. `isFailure: (error) => boolean` says otherwise.
+
 ```typescript
 import { nameFetchFailures } from '@isikk/core'
 

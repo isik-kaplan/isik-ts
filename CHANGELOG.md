@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `nameFetchFailures` names only network failures - a `TypeError`, as fetch reports one - and
+  rethrows every other error untouched. It wrapped everything, so a Next `redirect()` or
+  `notFound()` thrown by a fetch it wrapped lost its identity and never took effect: a cleared session
+  rendered as an anonymous visitor instead of redirecting to log in. An abort keeps its `AbortError`
+  too. `isFailure` says which errors to name instead.
+
 ## [0.28.0] - 2026-11-25
 
 Needs isik 0.62.0 or later on the server: the protocol header's default name changed on both sides.

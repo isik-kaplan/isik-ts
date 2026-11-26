@@ -80,12 +80,47 @@ describe('nameFetchFailures', () => {
     ['no cause', new TypeError('fetch failed')],
     ['a cause with no code', Object.assign(new TypeError('x'), { cause: {} })],
     ['a code that is not a string', Object.assign(new TypeError('x'), { cause: { code: 7 } })],
-    ['something that is not an error', null],
   ])('names no code for %s', async (_, thrown) => {
     const wrapped = nameFetchFailures(async () => Promise.reject(thrown))
     const error = (await wrapped('https://api.test/a').catch((caught: unknown) => caught)) as Error
     expect(error.message).toBe('fetch failed: GET https://api.test/a')
     expect(error.cause).toBe(thrown)
+  })
+
+  it.each([
+    // What Next's redirect() throws: a plain Error that Next knows by its digest, and only while it is the same object.
+    [
+      'a framework redirect',
+      Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/auth/login;307;' }),
+    ],
+    ['an abort', new DOMException('The operation was aborted.', 'AbortError')],
+    ["an app's own error", new RangeError('session cleared')],
+    ['something that is not an error', null],
+  ])('rethrows %s untouched: only a network failure is named', async (_, thrown) => {
+    const wrapped = nameFetchFailures(async () => Promise.reject(thrown))
+    expect(await wrapped('https://api.test/a').catch((caught: unknown) => caught)).toBe(thrown)
+  })
+
+  it('passes a redirect thrown between two wrapped layers through both', async () => {
+    const redirect = Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/auth/login;307;' })
+    const inner = nameFetchFailures(async () => new Response(null, { headers: { 'X-Session-Cleared': '1' } }))
+    const autoLogout: typeof fetch = async (input, init) => {
+      const response = await inner(input, init)
+      if (response.headers.has('X-Session-Cleared')) throw redirect
+      return response
+    }
+    expect(await nameFetchFailures(autoLogout)('https://api.test/a').catch((caught: unknown) => caught)).toBe(redirect)
+  })
+
+  it('names what isFailure says is a failure, and nothing else', async () => {
+    const custom = new Error('socket hang up')
+    const named = nameFetchFailures(async () => Promise.reject(custom), { isFailure: (e) => e === custom })
+    await expect(named('https://api.test/a')).rejects.toThrow('fetch failed: GET https://api.test/a')
+    const notAnError: unknown = null
+    const nothing = nameFetchFailures(async () => Promise.reject(notAnError), { isFailure: () => true })
+    await expect(nothing('https://api.test/a')).rejects.toThrow(/^fetch failed: GET https:\/\/api.test\/a$/)
+    const passed = nameFetchFailures(async () => Promise.reject(refused), { isFailure: () => false })
+    expect(await passed('https://api.test/a').catch((caught: unknown) => caught)).toBe(refused)
   })
 
   it('wraps the global fetch by default, looked up at call time', async () => {

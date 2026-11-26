@@ -166,13 +166,23 @@ function withoutQuery(url: string): string {
 export interface NameFetchFailuresOptions {
   /** Keep the query string in the message. Off by default: a query can carry a token, and the message lands in logs. */
   includeQuery?: boolean
+  /**
+   * Which errors are network failures, to be named. Default: a `TypeError`, which is how fetch
+   * reports one. Anything else passes through untouched - an abort, an app's own error, and the errors
+   * a framework throws for control flow, such as Next's `redirect()` and `notFound()`, which only work
+   * while they keep their identity.
+   */
+  isFailure?: (error: unknown) => boolean
 }
+
+const isTypeError = (error: unknown) => error instanceof TypeError
 
 /**
  * Wraps a fetch so a network failure names the call that failed: `fetch failed: POST
  * https://api.example.com/v0/orders/ (ECONNREFUSED)`, the original kept on `cause`. undici's own
  * `fetch failed` carries only its own frames, so Next's error digest reads every network failure
- * alike without this.
+ * alike without this. Only network failures are named (`isFailure`); every other error is rethrown
+ * as it is, so a redirect thrown by a fetch wrapped inside still redirects.
  *
  * `baseFetch` defaults to the global fetch, looked up at call time like `createDjangoFetch`'s: a fake
  * installed after wrapping is the one called, and there is no unbound `fetch` to throw "Illegal
@@ -186,6 +196,7 @@ export function nameFetchFailures(
     try {
       return await baseFetch(input, init)
     } catch (cause) {
+      if (!(options.isFailure ?? isTypeError)(cause)) throw cause
       const method = (init?.method ?? (input instanceof Request ? input.method : undefined) ?? 'GET').toUpperCase()
       const url = options.includeQuery ? urlOf(input) : withoutQuery(urlOf(input))
       const code = (cause as { cause?: { code?: unknown } } | null | undefined)?.cause?.code
