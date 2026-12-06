@@ -1,6 +1,6 @@
 {
   "name": "@isikk/core",
-  "version": "0.28.1",
+  "version": "0.29.0",
   "description": "Everyday TypeScript utilities.",
   "license": "MIT",
   "author": {
@@ -70,6 +70,11 @@
       "types": "./dist/codegen/index.d.ts",
       "import": "./dist/codegen/index.js",
       "require": "./dist/codegen/index.cjs"
+    },
+    "./richtext": {
+      "types": "./dist/richtext/index.d.ts",
+      "import": "./dist/richtext/index.js",
+      "require": "./dist/richtext/index.cjs"
     },
     "./sync": {
       "types": "./dist/sync/index.d.ts",
@@ -150,6 +155,7 @@
   },
   "peerDependencies": {
     "@testing-library/dom": ">=10",
+    "@tiptap/core": ">=3",
     "dom-accessibility-api": ">=0.5",
     "next": ">=14",
     "react": ">=18"
@@ -164,6 +170,9 @@
     "@testing-library/dom": {
       "optional": true
     },
+    "@tiptap/core": {
+      "optional": true
+    },
     "dom-accessibility-api": {
       "optional": true
     }
@@ -176,6 +185,10 @@
     "@stryker-mutator/vitest-runner": "^9.6.1",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.2",
+    "@tiptap/core": "3.35.0",
+    "@tiptap/extension-image": "3.35.0",
+    "@tiptap/pm": "3.35.0",
+    "@tiptap/starter-kit": "3.35.0",
     "@trivago/prettier-plugin-sort-imports": "^4.3.0",
     "@types/node": "^20.17.9",
     "@types/react": "^19.1.1",

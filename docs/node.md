@@ -12,6 +12,11 @@ import { getFileAsString } from '@isikk/core/node'
 const content = await getFileAsString('templates/welcome.txt')
 ```
 
+## writeProseMirrorSchema
+
+Writes the schema file for isik's RichTextField, or with `check` fails when it drifted. See
+[richtext.md](richtext.md#the-schema-file).
+
 ## contextLocal
 
 A named registry of [`AsyncLocalStorage`](https://nodejs.org/api/async_context.html#class-asynclocalstorage) instances: `contextLocal("REQUEST")` always returns the same storage for that name, process-wide - so any two places in your codebase that call `contextLocal("REQUEST")` share the same store, without needing to create one `AsyncLocalStorage` instance somewhere and import/pass it around everywhere it's used.

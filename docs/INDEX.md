@@ -74,8 +74,14 @@ Framework-agnostic, no peer dependencies beyond `date-fns`.
 
 ## Node (`@isikk/core/node`)
 
-- [node.md](node.md) - `getFileAsString`, `contextLocal`, `config` + casters (peer: none, Node
-  built-ins only)
+- [node.md](node.md) - `getFileAsString`, `contextLocal`, `config` + casters,
+  `writeProseMirrorSchema` (peer: none, Node built-ins only)
+
+## Rich text (`@isikk/core/richtext`)
+
+- [richtext.md](richtext.md) - `exportTiptapSchema`, `exportProseMirrorSchema`, `RichText`,
+  `isRichText`, `emptyRichText`, `richTextAttachments`: isik's RichTextField values and the schema
+  file it validates against (optional peer: `@tiptap/core`, for `exportTiptapSchema`)
 
 ## Next.js (`@isikk/core/next/*`)
 

@@ -11,6 +11,7 @@ export default defineConfig({
     'node/index': 'src/node/index.ts',
     'codegen/index': 'src/codegen/index.ts',
     'debug/index': 'src/debug/index.ts',
+    'richtext/index': 'src/richtext/index.ts',
     'sync/index': 'src/sync/index.ts',
     'sync/react/index': 'src/sync/react.ts',
     'next/middleware/index': 'src/next/middleware.ts',

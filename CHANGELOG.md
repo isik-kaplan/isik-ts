@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `@isikk/core/richtext`, the client half of isik's `RichTextField`:
+  - `exportTiptapSchema(extensions)` and `exportProseMirrorSchema(schema)` produce the schema file the
+    server validates against. Nodes and marks stay in schema order, keys are sorted, and the DOM parts
+    and functions are dropped. An `undefined` attr default becomes `null`, so the attr stays optional.
+  - `RichText<'tiptap' | 'prosemirror'>`, `isRichText` and `emptyRichText` cover the stored value, and
+    `richTextAttachments(doc, { node, attr })` lists the attachment ids a document references.
+  - `@tiptap/core` 3 is an optional peer, loaded only by `exportTiptapSchema`.
+- `writeProseMirrorSchema(spec, filename, { check })` in `@isikk/core/node` writes that file only when
+  it changed. With `check` it writes nothing and throws on drift, naming what changed.
+
 ## [0.28.1] - 2026-11-26
 
 Take this if you call `createDjangoFetch` from Next server code: under 0.28.0 and earlier, a
