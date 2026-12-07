@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `@isikk/core/richtext/tiptap` holds `Variable`, the Tiptap node for isik's rich-text variables.
+  It's an inline, selectable atom with `name`, `value` and `source` attrs, each defaulting to null.
+  In HTML it's `<span data-variable data-value data-source>`, showing the value, else the source, else
+  `{{name}}`. As text it's the value, else `{{name}}`. `isVariableName` checks a name is an
+  identifier. The subpath imports `@tiptap/core`; `@isikk/core/richtext` itself still doesn't.
+
 ## [0.29.0] - 2026-12-06
 
 ### Added

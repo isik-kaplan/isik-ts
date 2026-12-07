@@ -81,7 +81,8 @@ Framework-agnostic, no peer dependencies beyond `date-fns`.
 
 - [richtext.md](richtext.md) - `exportTiptapSchema`, `exportProseMirrorSchema`, `RichText`,
   `isRichText`, `emptyRichText`, `richTextAttachments`: isik's RichTextField values and the schema
-  file it validates against (optional peer: `@tiptap/core`, for `exportTiptapSchema`)
+  file it validates against (optional peer: `@tiptap/core`, for `exportTiptapSchema`); from
+  `@isikk/core/richtext/tiptap`, `Variable` and `isVariableName` (peer: `@tiptap/core`)
 
 ## Next.js (`@isikk/core/next/*`)
 
