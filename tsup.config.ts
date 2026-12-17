@@ -7,6 +7,7 @@ export default defineConfig({
     'drf/index': 'src/drf/index.ts',
     'allauth/index': 'src/allauth/index.ts',
     'webauthn/index': 'src/webauthn/index.ts',
+    'webpush/index': 'src/webpush/index.ts',
     'testing/index': 'src/testing/index.ts',
     'node/index': 'src/node/index.ts',
     'codegen/index': 'src/codegen/index.ts',

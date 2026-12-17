@@ -1,6 +1,6 @@
 {
   "name": "@isikk/core",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Everyday TypeScript utilities.",
   "license": "MIT",
   "author": {
@@ -55,6 +55,11 @@
       "types": "./dist/webauthn/index.d.ts",
       "import": "./dist/webauthn/index.js",
       "require": "./dist/webauthn/index.cjs"
+    },
+    "./webpush": {
+      "types": "./dist/webpush/index.d.ts",
+      "import": "./dist/webpush/index.js",
+      "require": "./dist/webpush/index.cjs"
     },
     "./testing": {
       "types": "./dist/testing/index.d.ts",

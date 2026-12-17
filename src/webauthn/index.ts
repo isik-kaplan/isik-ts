@@ -8,19 +8,7 @@
  * browser does not ship it yet - or where a password manager's injected credential drops `toJSON`.
  * The fallback shrinks to dead code as support completes.
  */
-
-// Browsers decode unpadded base64 (the forgiving-base64 algorithm), so the padding base64url drops is
-// not put back.
-function fromBase64URL(value: string): ArrayBuffer {
-  const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/'))
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0)).buffer
-}
-
-function toBase64URL(value: ArrayBuffer): string {
-  let binary = ''
-  for (const byte of new Uint8Array(value)) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')
-}
+import { fromBase64URL, toBase64URL } from '../base64url'
 
 // Declared as always present by the DOM types, which is what makes the check worth spelling out.
 type Platform = Partial<

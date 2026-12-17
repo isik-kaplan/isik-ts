@@ -67,6 +67,12 @@ Framework-agnostic, no peer dependencies beyond `date-fns`.
   passkeys against a server that speaks WebAuthn's JSON, allauth's headless MFA included (peer: none,
   browser APIs only)
 
+## Web Push (`@isikk/core/webpush`)
+
+- [webpush.md](webpush.md) - `webPushSupported`, `webPushState`, `subscribeWebPush`, `renewWebPush`,
+  `unsubscribeWebPush`, `webPushDevice`: a browser's push subscription as isik's device body (browser
+  only, no peers)
+
 ## Testing (`@isikk/core/testing`)
 
 - [testing.md](testing.md) - `expectUniqueAccessibleNames` (optional peers: `@testing-library/dom`,

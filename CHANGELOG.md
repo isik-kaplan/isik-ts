@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `@isikk/core/webpush`, the browser half of isik's web push. `subscribeWebPush` subscribes under the
+  server's VAPID key, keeping a subscription under the same key and replacing one under another.
+  `renewWebPush` runs at each start: it never prompts, follows a rotated or dropped key and gives back
+  the body to register again. `unsubscribeWebPush` resolves the endpoint, for removing the device.
+  `webPushDevice` turns a subscription into isik's `POST /devices/` body, and `webPushState` and
+  `webPushSupported` report what the browser can do.
+
 ## [0.30.0] - 2026-12-07
 
 ### Added
