@@ -28,8 +28,9 @@ const offers = await store.offers()
 if ((await store.buy(offers[0])) === 'bought') {
   await unlockAfterPurchase({
     provider: store,
-    mapping: { pro: 'pro' }, // the backend's entitlement-to-feature setting
-    fetchFeatures: () => api.me().then((me) => me.features),
+    mapping: { pro: 'pro' }, // a copy of the backend's entitlement-to-feature setting
+    // isik's features list: objects with name and held
+    fetchFeatures: () => api.features().then((list) => list.filter((f) => f.held).map((f) => f.name)),
     onFeatures: setFeatures,
   })
 }
@@ -70,6 +71,11 @@ instead, as RevenueCat asks; configuring the same account again does nothing.
 `featuresFor(entitlements, mapping)` maps entitlements to features by the backend's setting, the
 same shape (`{"pro": "pro"}`, entitlement to feature). Unnamed entitlements grant nothing, and each
 feature comes once.
+
+With isik (0.75.0 and later) the setting is `ISIK['DJANGO']['BILLING']['ENTITLEMENTS']`. isik never
+sends it to clients, so the app keeps its own copy, set by hand to match. Several entitlements may
+name one feature. The held features come from isik's features list: the `name` of each entry whose
+`held` is true. `/me` carries none.
 
 `unlockAfterPurchase(options)` runs after `buy` answers `'bought'` or `restore` finds something. The
 webhook reaches the backend a little after the store answers, so it:
