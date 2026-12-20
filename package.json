@@ -22,7 +22,8 @@
     "node": ">=20"
   },
   "files": [
-    "dist"
+    "dist",
+    "docs"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

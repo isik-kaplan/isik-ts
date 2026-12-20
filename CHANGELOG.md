@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.32.0] - 2026-12-20
 
 ### Added
 
@@ -18,6 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - iOS signs in a keychain of its own that is always cleaned up, then checks the signature, the push
     entitlement and the version.
   - Android checks the bundle's signer and refuses any permission not on the config's list.
+- The package ships `docs/`, so the README's links and each page's references resolve from
+  `node_modules/@isikk/core/docs`.
 
 ## [0.31.0] - 2026-12-17
 
