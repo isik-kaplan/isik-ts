@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `@isikk/core/purchases`: `PurchasesProvider` sells through a swappable store provider.
+  `revenueCatProvider` adapts `react-native-purchases`, which the app passes in; with no key for
+  the platform it answers that it isn't configured. `featuresFor` maps entitlements to features by
+  the backend's setting. `unlockAfterPurchase` opens what the store granted at once, then asks the
+  backend with backoff until it agrees.
+
 ## [0.32.0] - 2026-12-20
 
 ### Added

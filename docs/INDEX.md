@@ -73,6 +73,12 @@ Framework-agnostic, no peer dependencies beyond `date-fns`.
   `unsubscribeWebPush`, `webPushDevice`: a browser's push subscription as isik's device body (browser
   only, no peers)
 
+## In-app purchases (`@isikk/core/purchases`)
+
+- [purchases.md](purchases.md) - `PurchasesProvider`, `revenueCatProvider`, `featuresFor`,
+  `unlockAfterPurchase`: selling through a swappable store provider while gating on the backend's
+  features (no peers; pass in `react-native-purchases`)
+
 ## Testing (`@isikk/core/testing`)
 
 - [testing.md](testing.md) - `expectUniqueAccessibleNames` (optional peers: `@testing-library/dom`,
