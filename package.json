@@ -1,6 +1,6 @@
 {
   "name": "@isikk/core",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "description": "Everyday TypeScript utilities.",
   "license": "MIT",
   "author": {
@@ -28,7 +28,8 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "isikk-gen-client": "./dist/codegen/bin.js"
+    "isikk-gen-client": "./dist/codegen/bin.js",
+    "isikk-release": "./dist/release/bin.js"
   },
   "exports": {
     ".": {
@@ -75,6 +76,11 @@
       "types": "./dist/codegen/index.d.ts",
       "import": "./dist/codegen/index.js",
       "require": "./dist/codegen/index.cjs"
+    },
+    "./release": {
+      "types": "./dist/release/index.d.ts",
+      "import": "./dist/release/index.js",
+      "require": "./dist/release/index.cjs"
     },
     "./richtext": {
       "types": "./dist/richtext/index.d.ts",

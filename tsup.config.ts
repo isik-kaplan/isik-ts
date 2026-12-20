@@ -12,6 +12,7 @@ export default defineConfig({
     'node/index': 'src/node/index.ts',
     'codegen/index': 'src/codegen/index.ts',
     'debug/index': 'src/debug/index.ts',
+    'release/index': 'src/release/index.ts',
     'richtext/index': 'src/richtext/index.ts',
     'richtext/tiptap/index': 'src/richtext/tiptap.ts',
     'sync/index': 'src/sync/index.ts',

@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `isikk-release ios|android` and `@isikk/core/release` build an Expo app's release locally and take
+  it to TestFlight or a Play track. The settings live in `release.config.json`, and secrets come from
+  the Keychain or the environment, never the repo.
+  - `--dry-run` checks everything and prints the plan. `--until build` stops at a signed, checked
+    artifact.
+  - Before building, a release refuses a build number the store already has.
+  - iOS signs in a keychain of its own that is always cleaned up, then checks the signature, the push
+    entitlement and the version.
+  - Android checks the bundle's signer and refuses any permission not on the config's list.
+
 ## [0.31.0] - 2026-12-17
 
 ### Added

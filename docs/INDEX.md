@@ -78,6 +78,12 @@ Framework-agnostic, no peer dependencies beyond `date-fns`.
 - [testing.md](testing.md) - `expectUniqueAccessibleNames` (optional peers: `@testing-library/dom`,
   `dom-accessibility-api`)
 
+## Mobile releases (`isikk-release`, `@isikk/core/release`)
+
+- [release.md](release.md) - `isikk-release ios|android`: an Expo app's signed release, built locally
+  and taken to TestFlight or a Play track, with dry-run and build-only modes; credentials from the
+  Keychain or env (Node only, no peers)
+
 ## Node (`@isikk/core/node`)
 
 - [node.md](node.md) - `getFileAsString`, `contextLocal`, `config` + casters,
