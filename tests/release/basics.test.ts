@@ -182,3 +182,29 @@ describe('signJwt', () => {
     )
   })
 })
+
+describe('the entry point', () => {
+  it('exports the command and every step', async () => {
+    const release = await import('../../src/release')
+    for (const name of [
+      'main',
+      'USAGE',
+      'systemContext',
+      'cleanups',
+      'releaseIos',
+      'releaseAndroid',
+      'loadReleaseConfig',
+      'appIdentity',
+      'keychainCredentials',
+      'envCredentials',
+      'patchSigning',
+      'checkPermissions',
+      'playApi',
+      'asc',
+      'signJwt',
+      'scratchCopy',
+    ]) {
+      expect(release, name).toHaveProperty(name)
+    }
+  })
+})
