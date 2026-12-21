@@ -4,10 +4,11 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'fs/p
 import { tmpdir } from 'os'
 import path from 'path'
 
-import { addToGroup, fetchProfile, findBuild, parseAscKey, waitForBuild } from './appstore'
+import { addToGroup, fetchProfile, findBuild, parseAscKey, setWhatsNew, waitForBuild } from './appstore'
 import { type LoadedConfig, appIdentity } from './config'
 import type { Context } from './context'
 import { type Credentials, buildEnv } from './credentials'
+import { releaseNotes } from './notes'
 import { checkEnv, checkNode, prepare, scratchCopy } from './workspace'
 
 const SIGNING_KEYS = [
@@ -167,6 +168,7 @@ export async function releaseIos(
   await prepare(context, scratch, config.app, 'ios', env)
   const appDir = path.join(scratch, config.app)
   const app = await appIdentity(context, appDir, 'ios', env)
+  const notes = await releaseNotes(root, config.notes, app.version, 'ios')
   if (until !== 'build' && (await findBuild(context, ascKey, ios.appStoreId, app.version, app.build))) {
     throw new Error(
       `release: App Store Connect has build ${app.build} of ${app.version} already - raise ios.buildNumber`
@@ -254,6 +256,7 @@ export async function releaseIos(
   if (until === 'upload') return { artifact: ipa }
 
   const buildId = await waitForBuild(context, ascKey, ios.appStoreId, app.version, app.build)
+  if (notes) await setWhatsNew(context, ascKey, buildId, notes)
   await addToGroup(context, ascKey, ios.appStoreId, ios.testflightGroup, buildId)
   context.log(`ios: build ${app.build} of ${app.version} is on TestFlight in ${ios.testflightGroup}`)
   return { artifact: ipa }

@@ -241,6 +241,8 @@ function harness({ processing = ['VALID'], existing = false, apsEnvironment = 'p
     seen.keysMode = statSync(dir).mode & 0o777
   })
   let checks = 0
+  h.route(`GET ${ASC}/v1/builds/B7/betaBuildLocalizations`, () => ({ json: { data: [] } }))
+  h.route(`POST ${ASC}/v1/betaBuildLocalizations`, () => ({ json: {} }))
   h.route(`GET ${ASC}/v1/builds`, () => {
     checks += 1
     if (checks === 1) return { json: { data: existing ? [{ id: 'OLD' }] : [] } }
@@ -362,6 +364,33 @@ describe('releaseIos', () => {
       expect(existsSync(path.join(dir, 'UUID-1.mobileprovision'))).toBe(false)
     expect(existsSync(scratch)).toBe(false)
     expect(existsSync(artifact)).toBe(true)
+  })
+
+  it('sets What to Test from the release notes once processed, before the group', async () => {
+    const h = harness()
+    mkdirSync(path.join(h.root, 'notes'))
+    writeFileSync(path.join(h.root, 'notes/en.md'), '## [1.0.0] - 2026-12-21\n- First *release*\n')
+    h.loaded.config.notes = { dir: 'notes' }
+    await releaseIos(h.context, h.loaded, h.credentials, 'done')
+    const calls = h.requests.map((r) => `${r.method} ${r.url.split('?')[0]}`)
+    expect(calls.slice(-4)).toEqual([
+      `GET ${ASC}/v1/builds/B7/betaBuildLocalizations`,
+      `POST ${ASC}/v1/betaBuildLocalizations`,
+      `GET ${ASC}/v1/betaGroups`,
+      `POST ${ASC}/v1/betaGroups/G/relationships/builds`,
+    ])
+    expect(JSON.parse(h.requests.at(-3)!.body as string).data.attributes).toEqual({
+      locale: 'en-US',
+      whatsNew: '• First release',
+    })
+  })
+
+  it('refuses missing release notes before building', async () => {
+    const h = harness()
+    h.loaded.config.notes = { dir: 'notes' }
+    await expect(releaseIos(h.context, h.loaded, h.credentials, 'done')).rejects.toThrow('has no en.md')
+    expect(h.commands().some((command) => command.startsWith('xcodebuild'))).toBe(false)
+    expect(h.requests).toEqual([])
   })
 
   it('stops at a checked .ipa with --until build, asking App Store Connect only for the profile', async () => {

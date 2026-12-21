@@ -1,5 +1,6 @@
 import type { Context } from './context'
 import { jsonOf, signJwt } from './jwt'
+import type { StoreNotes } from './notes'
 
 /** The team API key, as kept: `{ issuer_id, key_id, private_key }`. */
 export interface AscKey {
@@ -122,4 +123,29 @@ export async function addToGroup(
   await asc(context, key, 'POST', `/v1/betaGroups/${found.id}/relationships/builds`, {
     data: [{ type: 'builds', id: buildId }],
   })
+}
+
+/** Sets the processed build's TestFlight What to Test, one localization per locale. */
+export async function setWhatsNew(context: Context, key: AscKey, buildId: string, notes: StoreNotes[]): Promise<void> {
+  const existing = new Map<string, string>()
+  for (const item of (await asc(context, key, 'GET', `/v1/builds/${buildId}/betaBuildLocalizations?limit=50`)).data ??
+    []) {
+    existing.set(item.attributes.locale, item.id)
+  }
+  for (const { locale, text } of notes) {
+    const id = existing.get(locale)
+    if (id === undefined) {
+      await asc(context, key, 'POST', '/v1/betaBuildLocalizations', {
+        data: {
+          type: 'betaBuildLocalizations',
+          attributes: { locale, whatsNew: text },
+          relationships: { build: { data: { type: 'builds', id: buildId } } },
+        },
+      })
+    } else {
+      await asc(context, key, 'PATCH', `/v1/betaBuildLocalizations/${id}`, {
+        data: { type: 'betaBuildLocalizations', id, attributes: { whatsNew: text } },
+      })
+    }
+  }
 }

@@ -41,6 +41,7 @@ It sits at the root that gets copied for the build: the npm workspace root that 
     "releaseStatus": "completed",
     "permissions": ["android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS"]
   },
+  "notes": { "dir": "../../dendera/RELEASE_NOTES", "locales": { "en": "en-US", "de": "de-DE" } },
   "env": ["EXPO_PUBLIC_API_ORIGIN", "EXPO_PUBLIC_AUTH_ORIGIN"],
   "credentials": { "service": "dendera-release" }
 }
@@ -57,6 +58,31 @@ It sits at the root that gets copied for the build: the npm workspace root that 
   list it.
 - `releaseStatus` defaults to `completed`. Use `draft` until Play has published the app once.
 - `env` names the build-time values the app needs. A release won't start without them.
+- `notes` sends release notes to the stores; without it, a release sends none. See below.
+
+## Release notes
+
+`notes.dir` (relative to the config) is a folder of `<lang>.md` files, one per language, and `en.md`
+is required. Each file keeps the format of
+[`notesFor`](changelog.md#release-notes-files): `## [Unreleased]` first, then
+`## [X.Y.Z] - YYYY-MM-DD` newest first, with `- ` bullets. `notes.locales` maps each file's language
+to the store's locale, and defaults to `{ "en": "en-US" }`.
+
+For the app config's version, a release reads the section of every file, as plain text with one
+`• ` line per entry. Before building, it fails when:
+
+- the folder has no `en.md`;
+- any file has no entries for the version (a translation that has fallen behind included: remove
+  the file or add the section);
+- `notes.locales` has no store locale for a file's language;
+- a language's text is longer than the store takes: 500 characters on Play, 4000 for TestFlight.
+
+The dry run makes the same checks and names the locales in its plan.
+
+- Android sends the notes as the track release's `releaseNotes`, one per locale.
+- iOS sets the build's TestFlight What to Test (`betaBuildLocalizations`) per locale once the build
+  is processed, before adding it to the group. With `--until upload`, the build isn't processed yet,
+  so no notes are set.
 
 ## Credentials
 
@@ -99,7 +125,8 @@ iOS:
 4. Check that the app is signed by Apple Distribution for the team, that `aps-environment` is
    `production`, and that the Info.plist version and build match the app config.
 5. Upload with `altool`, writing the API key to a 0600 folder for that command only.
-6. Wait for processing, then add the build to the TestFlight group. An internal group that sees every
+6. Wait for processing, set What to Test from the release notes, then add the build to the
+   TestFlight group. An internal group that sees every
    build needs nothing.
 
 Android:
@@ -107,7 +134,7 @@ Android:
 1. `gradlew bundleRelease` signed with the upload key. The keystore goes to a 0600 file, and its
    password reaches Gradle through the environment, never the command line.
 2. Check that the bundle is signed by the upload key's certificate, and check its permissions.
-3. In one Play edit, upload the bundle, release it on the track and commit. If any step fails, the
+3. In one Play edit, upload the bundle, release it on the track with its release notes, and commit. If any step fails, the
    edit is deleted.
 
 What a release keeps is the `.ipa` or `.aab`, in the temporary folder whose path it prints. One-time

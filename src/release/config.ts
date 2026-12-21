@@ -25,6 +25,13 @@ export interface ReleaseConfig {
     /** Every permission the bundle may ask for. Any other fails the release. */
     permissions: string[]
   }
+  /** Release notes sent to the store: Play's release notes, TestFlight's What to Test. None without it. */
+  notes?: {
+    /** The folder of `<lang>.md` files (`en.md` required), relative to this file. */
+    dir: string
+    /** File language to store locale; `{ "en": "en-US" }` by default. */
+    locales?: Record<string, string>
+  }
   /** Env names the build needs (the app's EXPO_PUBLIC_* values): a release refuses to start without them. */
   env?: string[]
   credentials: {
@@ -59,6 +66,19 @@ export async function loadReleaseConfig(file: string, platform: Platform): Promi
   const section = config[platform] as Record<string, unknown> | undefined
   for (const key of REQUIRED[platform]) if (!isString(section?.[key])) problems.push(`${platform}.${key}`)
   if (platform === 'android' && !Array.isArray(config.android?.permissions)) problems.push('android.permissions')
+  if (config.notes !== undefined) {
+    if (!isString(config.notes?.dir)) problems.push('notes.dir')
+    const locales: unknown = config.notes?.locales
+    if (
+      locales !== undefined &&
+      (typeof locales !== 'object' ||
+        locales === null ||
+        Array.isArray(locales) ||
+        !Object.values(locales).every(isString))
+    ) {
+      problems.push('notes.locales')
+    }
+  }
   if (problems.length > 0) throw new Error(`release: ${file} is missing ${problems.join(', ')}`)
   return { config, root: path.dirname(resolved) }
 }

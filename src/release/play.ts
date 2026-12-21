@@ -1,5 +1,6 @@
 import type { Context } from './context'
 import { jsonOf, signJwt } from './jwt'
+import type { StoreNotes } from './notes'
 
 /** A Google service account's key file, as kept in `play-service-account`. */
 export interface ServiceAccount {
@@ -74,8 +75,12 @@ export function playApi(context: Context, token: string, packageName: string) {
     upload: async (edit: string, aab: Buffer) =>
       (await call('POST', `/${edit}/bundles?uploadType=media`, new Uint8Array(aab), 'application/octet-stream', true))
         .versionCode as number,
-    track: async (edit: string, track: string, versionCode: number, status: string) => {
-      const release = { versionCodes: [String(versionCode)], status }
+    track: async (edit: string, track: string, versionCode: number, status: string, notes: StoreNotes[] | null) => {
+      const release = {
+        versionCodes: [String(versionCode)],
+        status,
+        ...(notes ? { releaseNotes: notes.map(({ locale, text }) => ({ language: locale, text })) } : {}),
+      }
       await call('PUT', `/${edit}/tracks/${track}`, JSON.stringify({ track, releases: [release] }))
     },
     commit: async (edit: string) => {
@@ -104,7 +109,8 @@ export async function publishBundle(
   aab: Buffer,
   versionCode: number,
   track: string,
-  status: string
+  status: string,
+  notes: StoreNotes[] | null
 ): Promise<void> {
   const edit = await play.insert()
   try {
@@ -112,7 +118,7 @@ export async function publishBundle(
     if (uploaded !== versionCode) {
       throw new Error(`release: Play read versionCode ${uploaded} from the bundle, not ${versionCode}`)
     }
-    await play.track(edit, track, versionCode, status)
+    await play.track(edit, track, versionCode, status, notes)
     await play.commit(edit)
   } catch (error) {
     await play.remove(edit).catch(() => undefined)

@@ -91,6 +91,37 @@ describe('dry run', () => {
     ])
   })
 
+  it('checks the release notes and names their locales in the plan', async () => {
+    const { root, file } = project({ ...CONFIG, notes: { dir: 'notes', locales: { en: 'en-US', de: 'de-DE' } } })
+    mkdirSync(path.join(root, 'notes'))
+    writeFileSync(path.join(root, 'notes/en.md'), '## [1.0.0]\n- One\n')
+    writeFileSync(path.join(root, 'notes/de.md'), '## [1.0.0]\n- Eins\n')
+    const ios = fake({ env: { EXPO_PUBLIC_API: 'x' } })
+    ios.on('npx expo config', () => ({ stdout: JSON.stringify(EXPO) }))
+    expect(await main(['ios', '--config', file, '--dry-run'], ios.context)).toBe(0)
+    expect(ios.lines.at(-1)).toBe(
+      "  6. wait for processing, then set What to Test in en-US, de-DE and add it to TestFlight's QA"
+    )
+    const env = {
+      EXPO_PUBLIC_API: 'x',
+      ACME_RELEASE_PLAY_SERVICE_ACCOUNT: '{"service":1}',
+      ACME_RELEASE_ANDROID_UPLOAD_KEYSTORE: 'keystore-base64',
+      ACME_RELEASE_ANDROID_UPLOAD_PASSWORD: 'upload-password',
+      ACME_RELEASE_ANDROID_UPLOAD_ALIAS: 'upload-alias',
+    }
+    const android = fake({ env, platform: 'linux' })
+    android.on('npx expo config', () => ({ stdout: JSON.stringify(EXPO) }))
+    expect(await main(['android', '--config', file, '--dry-run'], android.context)).toBe(0)
+    expect(android.lines.at(-1)).toBe(
+      '  4. upload it and release it on the internal track with release notes in en-US, de-DE'
+    )
+    writeFileSync(path.join(root, 'notes/de.md'), '## [0.9.0]\n- Alt\n')
+    const stale = fake({ env: { EXPO_PUBLIC_API: 'x' } })
+    stale.on('npx expo config', () => ({ stdout: JSON.stringify(EXPO) }))
+    expect(await main(['ios', '--config', file, '--dry-run'], stale.context)).toBe(1)
+    expect(stale.lines).toEqual([`release: ${path.join(root, 'notes/de.md')}: changelog: no section for 1.0.0`])
+  })
+
   it('leaves out the steps --until skips', async () => {
     const { file } = project()
     for (const [until, last] of [

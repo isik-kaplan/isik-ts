@@ -213,6 +213,26 @@ describe('releaseAndroid', () => {
     expect(existsSync(artifact)).toBe(true)
   })
 
+  it('releases the notes with the bundle, and refuses notes Play would cut before building', async () => {
+    const h = harness()
+    mkdirSync(path.join(h.root, 'notes'))
+    writeFileSync(path.join(h.root, 'notes/en.md'), '## [1.0.0] - 2026-12-21\n- First\n')
+    h.loaded.config.notes = { dir: 'notes' }
+    await releaseAndroid(h.context, h.loaded, h.credentials, 'done')
+    expect(JSON.parse(h.requests[6].body as string).releases[0].releaseNotes).toEqual([
+      { language: 'en-US', text: '• First' },
+    ])
+    const long = harness()
+    mkdirSync(path.join(long.root, 'notes'))
+    writeFileSync(path.join(long.root, 'notes/en.md'), `## [1.0.0]\n- ${'x'.repeat(600)}\n`)
+    long.loaded.config.notes = { dir: 'notes' }
+    await expect(releaseAndroid(long.context, long.loaded, long.credentials, 'done')).rejects.toThrow(
+      'over the 500 the store takes'
+    )
+    expect(long.commands().some((command) => command.startsWith('./gradlew'))).toBe(false)
+    expect(long.requests).toEqual([])
+  })
+
   it('releases with the configured status', async () => {
     const h = harness()
     h.loaded.config.android!.releaseStatus = 'draft'

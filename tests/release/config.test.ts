@@ -9,6 +9,38 @@ import { fake, folder } from './support'
 
 const IOS = { teamId: 'T', scheme: 'App', profileName: 'P', appStoreId: '1', testflightGroup: 'Internal' }
 
+describe('loadReleaseConfig notes', () => {
+  const base = { app: 'x', credentials: { service: 's' }, android: { track: 't', permissions: [] } }
+  async function load(notes: unknown) {
+    const dir = folder({ 'c.json': JSON.stringify({ ...base, notes }) })
+    return await loadReleaseConfig(path.join(dir, 'c.json'), 'android')
+  }
+
+  it('takes a notes folder with or without locales', async () => {
+    expect((await load({ dir: 'n' })).config.notes).toEqual({ dir: 'n' })
+    expect((await load({ dir: 'n', locales: { en: 'en-GB' } })).config.notes).toEqual({
+      dir: 'n',
+      locales: { en: 'en-GB' },
+    })
+  })
+
+  it('names a notes option without a folder, or with locales that are not a map of names', async () => {
+    for (const [notes, missing] of [
+      [{}, 'notes.dir'],
+      [{ dir: '' }, 'notes.dir'],
+      [null, 'notes.dir'],
+      [{ dir: 'n', locales: null }, 'notes.locales'],
+      [{ dir: 'n', locales: 'en-US' }, 'notes.locales'],
+      [{ dir: 'n', locales: ['en-US'] }, 'notes.locales'],
+      [{ dir: 'n', locales: { en: '' } }, 'notes.locales'],
+      [{ dir: 'n', locales: { en: 'en-US', de: 1 } }, 'notes.locales'],
+      [{ locales: [] }, 'notes.dir, notes.locales'],
+    ] as const) {
+      await expect(load(notes)).rejects.toThrow(new RegExp(`is missing ${missing.replace('.', '\\.')}$`))
+    }
+  })
+})
+
 describe('loadReleaseConfig', () => {
   it('loads a complete config, with its folder as the root', async () => {
     const dir = folder({

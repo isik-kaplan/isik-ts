@@ -6,6 +6,7 @@ import { type LoadedConfig, appIdentity } from './config'
 import type { Context } from './context'
 import { type Credentials, buildEnv } from './credentials'
 import type { ReleaseResult, Until } from './ios'
+import { releaseNotes } from './notes'
 import { checkVersionCode, parseServiceAccount, playApi, playToken, publishBundle } from './play'
 import { checkEnv, checkNode, prepare, scratchCopy } from './workspace'
 
@@ -72,6 +73,7 @@ export async function releaseAndroid(
   await prepare(context, scratch, config.app, 'android', env)
   const appDir = path.join(scratch, config.app)
   const app = await appIdentity(context, appDir, 'android', env)
+  const notes = await releaseNotes(root, config.notes, app.version, 'android')
   const versionCode = Number(app.build)
   const play = account && playApi(context, await playToken(context, account, Date.now()), app.id)
   if (play) await checkVersionCode(play, versionCode)
@@ -119,7 +121,14 @@ export async function releaseAndroid(
   context.log(`android: built and checked ${aab}`)
   if (!play) return { artifact: aab }
 
-  await publishBundle(play, await readFile(aab), versionCode, android.track, android.releaseStatus ?? 'completed')
+  await publishBundle(
+    play,
+    await readFile(aab),
+    versionCode,
+    android.track,
+    android.releaseStatus ?? 'completed',
+    notes
+  )
   context.log(`android: versionCode ${versionCode} of ${app.version} is on the ${android.track} track`)
   return { artifact: aab }
 }

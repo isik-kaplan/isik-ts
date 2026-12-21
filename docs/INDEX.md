@@ -81,8 +81,8 @@ Framework-agnostic, no peer dependencies beyond `date-fns`.
 
 ## Changelog (`@isikk/core/changelog`)
 
-- [changelog.md](changelog.md) - `Release`, `ReleaseSection`, `ChangeKind`, `CHANGE_KINDS`,
-  `compareVersions`, `newerRelease`: isik's changelog endpoint, and whether a newer version is out
+- [changelog.md](changelog.md) - `ReleaseNotes`, `compareVersions`, `newerRelease`, `notesFor`,
+  `storeText`: isik's release notes, whether a newer version is out, and the `RELEASE_NOTES` files
   (no peers)
 
 ## Testing (`@isikk/core/testing`)

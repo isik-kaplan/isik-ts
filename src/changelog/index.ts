@@ -1,12 +1,5 @@
-/** Keep a Changelog's kinds of change, in the order a release lists them. */
-export const CHANGE_KINDS = ['added', 'changed', 'deprecated', 'removed', 'fixed', 'security'] as const
-
-export type ChangeKind = (typeof CHANGE_KINDS)[number]
-
-export type ReleaseSection = { kind: ChangeKind; entries: string[] }
-
-/** One release from isik's `GET /v0/changelog/`, which lists them newest first, Unreleased left out. */
-export type Release = { version: string; date: string; sections: ReleaseSection[] }
+/** One release from isik's `GET /v0/release-notes/`, newest first, Unreleased left out, in the request's language. */
+export type ReleaseNotes = { version: string; date: string; notes: string[] }
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/
 
@@ -33,12 +26,58 @@ export function compareVersions(a: string, b: string): number {
  * out" line. Null when nothing is newer, and when `running` isn't a MAJOR.MINOR.PATCH version (a
  * development build). Releases with any other version are passed over.
  */
-export function newerRelease(releases: readonly Release[], running: string): Release | null {
+export function newerRelease<T extends { version: string }>(releases: readonly T[], running: string): T | null {
   if (!parts(running)) return null
-  let newest: Release | null = null
+  let newest: T | null = null
   for (const release of releases) {
     if (!parts(release.version)) continue
     if (compareVersions(release.version, newest?.version ?? running) > 0) newest = release
   }
   return newest
+}
+
+const HEADING = /^##\s+\[([^\]]+)\]/
+const SECTION_END = /^#{1,2}\s/
+
+/** Markdown's inline marks off: links keep their words; code, bold and emphasis lose their marks. */
+function plain(text: string): string {
+  return text
+    .split(/(`[^`]*`)/)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part.slice(1, -1)
+        : part
+            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/\[([^\]]*)\]\[[^\]]*\]/g, '$1')
+            .replace(/\[([^\]]*)\]/g, '$1')
+            .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+            .replace(/(^|[^\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])/g, '$1$2')
+            .replace(/(^|[^\w_])_(?=\S)(.+?)(?<=\S)_(?![\w_])/g, '$1$2')
+    )
+    .join('')
+}
+
+/**
+ * The entries of `version` in a RELEASE_NOTES.md, as plain text. The file keeps "## [Unreleased]" first,
+ * then "## [X.Y.Z] - YYYY-MM-DD" newest first, each with "- " bullets; a bullet goes on over lines
+ * indented by two spaces. Throws when the version has no section, or its section no entries.
+ */
+export function notesFor(markdown: string, version: string): string[] {
+  const lines = markdown.split(/\r?\n/)
+  const start = lines.findIndex((line) => HEADING.exec(line)?.[1] === version)
+  if (start === -1) throw new Error(`changelog: no section for ${version}`)
+  const entries: string[] = []
+  for (const line of lines.slice(start + 1)) {
+    if (SECTION_END.test(line)) break
+    if (line.startsWith('- ')) entries.push(line.slice(2))
+    else if (line.startsWith('  ') && entries.length > 0) entries.push(`${entries.pop()!} ${line.trim()}`)
+  }
+  const notes = entries.map((entry) => plain(entry).trim()).filter((entry) => entry !== '')
+  if (notes.length === 0) throw new Error(`changelog: the ${version} section has no entries`)
+  return notes
+}
+
+/** Notes as a store shows them: one "• " line each. */
+export function storeText(notes: readonly string[]): string {
+  return notes.map((note) => `• ${note}`).join('\n')
 }

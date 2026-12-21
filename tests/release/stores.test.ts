@@ -10,6 +10,7 @@ import {
   fetchProfile,
   findBuild,
   parseAscKey,
+  setWhatsNew,
   waitForBuild,
 } from '../../src/release/appstore'
 import { PLAY, checkVersionCode, parseServiceAccount, playApi, playToken, publishBundle } from '../../src/release/play'
@@ -186,6 +187,49 @@ describe('App Store Connect', () => {
   })
 })
 
+describe('setWhatsNew', () => {
+  it("updates the build's existing localizations and creates the rest", async () => {
+    const { context, route, requests } = fake()
+    route(`GET ${ASC}/v1/builds/B/betaBuildLocalizations`, () => ({
+      json: {
+        data: [
+          { id: 'L1', attributes: { locale: 'en-US' } },
+          { id: 'L2', attributes: { locale: 'fr-FR' } },
+        ],
+      },
+    }))
+    route('PATCH', () => ({ json: {} }))
+    route('POST', () => ({ json: {} }))
+    await setWhatsNew(context, KEY, 'B', [
+      { locale: 'en-US', file: 'en.md', text: '• One' },
+      { locale: 'de-DE', file: 'de.md', text: '• Eins' },
+    ])
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      `GET ${ASC}/v1/builds/B/betaBuildLocalizations?limit=50`,
+      `PATCH ${ASC}/v1/betaBuildLocalizations/L1`,
+      `POST ${ASC}/v1/betaBuildLocalizations`,
+    ])
+    expect(JSON.parse(requests[1].body as string)).toEqual({
+      data: { type: 'betaBuildLocalizations', id: 'L1', attributes: { whatsNew: '• One' } },
+    })
+    expect(JSON.parse(requests[2].body as string)).toEqual({
+      data: {
+        type: 'betaBuildLocalizations',
+        attributes: { locale: 'de-DE', whatsNew: '• Eins' },
+        relationships: { build: { data: { type: 'builds', id: 'B' } } },
+      },
+    })
+  })
+
+  it('creates every localization for a build without any', async () => {
+    const { context, route, requests } = fake()
+    route('GET', () => ({ json: {} }))
+    route('POST', () => ({ json: {} }))
+    await setWhatsNew(context, KEY, 'B', [{ locale: 'en-US', file: 'en.md', text: '• One' }])
+    expect(requests.map((request) => request.method)).toEqual(['GET', 'POST'])
+  })
+})
+
 describe('Play', () => {
   const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 })
     .privateKey.export({ type: 'pkcs8', format: 'pem' })
@@ -259,7 +303,11 @@ describe('Play', () => {
     expect(await play.insert()).toBe('E')
     expect(await play.bundles('E')).toEqual([5, 6])
     expect(await play.upload('E', Buffer.from('aab'))).toBe(7)
-    await play.track('E', 'internal', 7, 'draft')
+    await play.track('E', 'internal', 7, 'draft', null)
+    await play.track('E', 'beta', 7, 'completed', [
+      { locale: 'en-US', file: 'en.md', text: '• One' },
+      { locale: 'de-DE', file: 'de.md', text: '• Eins' },
+    ])
     await play.commit('E')
     await play.remove('E')
     expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
@@ -267,6 +315,7 @@ describe('Play', () => {
       `GET ${edits}/E/bundles`,
       `POST ${PLAY}/upload/androidpublisher/v3/applications/app.x/edits/E/bundles?uploadType=media`,
       `PUT ${edits}/E/tracks/internal`,
+      `PUT ${edits}/E/tracks/beta`,
       `POST ${edits}/E:commit`,
       `DELETE ${edits}/E`,
     ])
@@ -277,6 +326,19 @@ describe('Play', () => {
     expect(JSON.parse(requests[3].body as string)).toEqual({
       track: 'internal',
       releases: [{ versionCodes: ['7'], status: 'draft' }],
+    })
+    expect(JSON.parse(requests[4].body as string)).toEqual({
+      track: 'beta',
+      releases: [
+        {
+          versionCodes: ['7'],
+          status: 'completed',
+          releaseNotes: [
+            { language: 'en-US', text: '• One' },
+            { language: 'de-DE', text: '• Eins' },
+          ],
+        },
+      ],
     })
   })
 
@@ -290,7 +352,7 @@ describe('Play', () => {
     await expect(play.insert()).rejects.toThrow(
       new Error('release: Play POST /androidpublisher/v3/applications/app.x/edits answered 403: no access')
     )
-    await expect(play.track('E', 'beta', 1, 'completed')).rejects.toThrow(/tracks\/beta answered 500: oops$/)
+    await expect(play.track('E', 'beta', 1, 'completed', null)).rejects.toThrow(/tracks\/beta answered 500: oops$/)
   })
 
   const stub = (bundles: number[], uploaded = 7) => ({
@@ -315,16 +377,17 @@ describe('Play', () => {
 
   it('publishes in one edit', async () => {
     const play = stub([])
-    await publishBundle(play, Buffer.from('a'), 7, 'internal', 'completed')
+    const notes = [{ locale: 'en-US', file: 'en.md', text: '• One' }]
+    await publishBundle(play, Buffer.from('a'), 7, 'internal', 'completed', notes)
     expect(play.upload).toHaveBeenCalledWith('E', Buffer.from('a'))
-    expect(play.track).toHaveBeenCalledWith('E', 'internal', 7, 'completed')
+    expect(play.track).toHaveBeenCalledWith('E', 'internal', 7, 'completed', notes)
     expect(play.commit).toHaveBeenCalledWith('E')
     expect(play.remove).not.toHaveBeenCalled()
   })
 
   it('deletes the edit when a step fails, keeping the first error', async () => {
     const wrong = stub([], 8)
-    await expect(publishBundle(wrong, Buffer.from('a'), 7, 'internal', 'completed')).rejects.toThrow(
+    await expect(publishBundle(wrong, Buffer.from('a'), 7, 'internal', 'completed', null)).rejects.toThrow(
       new Error('release: Play read versionCode 8 from the bundle, not 7')
     )
     expect(wrong.track).not.toHaveBeenCalled()
@@ -332,6 +395,6 @@ describe('Play', () => {
     const failing = stub([])
     failing.commit.mockRejectedValue(new Error('commit'))
     failing.remove.mockRejectedValue(new Error('remove'))
-    await expect(publishBundle(failing, Buffer.from('a'), 7, 'internal', 'completed')).rejects.toThrow('commit')
+    await expect(publishBundle(failing, Buffer.from('a'), 7, 'internal', 'completed', null)).rejects.toThrow('commit')
   })
 })

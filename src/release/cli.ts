@@ -5,6 +5,7 @@ import { type Platform, appIdentity, loadReleaseConfig } from './config'
 import type { Context } from './context'
 import { CREDENTIAL_ITEMS, type Credentials, buildEnv, envCredentials, keychainCredentials } from './credentials'
 import { type Until, releaseIos } from './ios'
+import { releaseNotes } from './notes'
 import { checkEnv, checkNode } from './workspace'
 
 export const USAGE = `Usage: isikk-release <ios|android> [options]
@@ -90,6 +91,8 @@ async function dryRun(context: Context, options: Options, credentials: Credentia
     options.platform,
     buildEnv(context.env, config.credentials.service)
   )
+  const notes = await releaseNotes(root, config.notes, app.version, options.platform)
+  const languages = notes ? ` with release notes in ${notes.map((note) => note.locale).join(', ')}` : ''
   const steps =
     options.platform === 'ios'
       ? [
@@ -99,14 +102,16 @@ async function dryRun(context: Context, options: Options, credentials: Credentia
           `archive and export the ${config.ios!.scheme} scheme, then check its signature, entitlements and version`,
           options.until === 'build' ? null : 'upload with altool',
           options.until === 'done'
-            ? `wait for processing, then add it to TestFlight's ${config.ios!.testflightGroup}`
+            ? `wait for processing, then${notes ? ` set What to Test in ${notes.map((note) => note.locale).join(', ')} and` : ''} add it to TestFlight's ${config.ios!.testflightGroup}`
             : null,
         ]
       : [
           options.until === 'build' ? null : `check Play has no versionCode ${app.build}`,
           'copy the project, npm ci, expo prebuild --platform android --clean',
           'gradlew bundleRelease, signed with the upload key, then check its signer and permissions',
-          options.until === 'build' ? null : `upload it and release it on the ${config.android!.track} track`,
+          options.until === 'build'
+            ? null
+            : `upload it and release it on the ${config.android!.track} track${languages}`,
         ]
   context.log(
     `dry run: ${options.platform} ${app.id} ${app.version} (${app.build}), credentials from ${options.credentials}`
