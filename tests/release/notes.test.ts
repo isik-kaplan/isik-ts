@@ -4,10 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { NOTES_LIMIT, releaseNotes } from '../../src/release/notes'
 import { folder } from './support'
 
-// Reversed, so a missing sort shows on every file system: macOS lists a folder sorted already.
+// Sorted backwards, so a missing sort shows on every file system: macOS lists a folder sorted, and
+// Linux in no order a test can rely on.
 vi.mock('fs/promises', async (original) => {
   const actual = await original<typeof import('fs/promises')>()
-  return { ...actual, readdir: async (dir: string) => (await actual.readdir(dir)).reverse() }
+  return { ...actual, readdir: async (dir: string) => (await actual.readdir(dir)).sort().reverse() }
 })
 
 const section = (version: string, ...entries: string[]) =>
