@@ -68,13 +68,13 @@ describe('dry run', () => {
       ...['git', 'npm', 'npx', 'xcodebuild', 'xcrun', 'xcode-select', 'security', 'codesign', 'plutil', 'unzip'].map(
         (tool) => `which ${tool}`
       ),
+      'npx expo config --json --type public',
       'security find-generic-password -s acme-release.asc-api-key -w',
       'security find-generic-password -s acme-release.ios-dist-key -w',
       'security find-generic-password -s acme-release.ios-dist-cert -w',
-      'npx expo config --json --type public',
     ])
     expect(calls[0].options).toEqual({ capture: true })
-    expect(calls.at(-1)!.options).toEqual({
+    expect(calls.at(-4)!.options).toEqual({
       cwd: path.join(root, 'apps/mobile'),
       env: { EXPO_PUBLIC_API: 'x' },
       capture: true,
@@ -120,6 +120,10 @@ describe('dry run', () => {
     stale.on('npx expo config', () => ({ stdout: JSON.stringify(EXPO) }))
     expect(await main(['ios', '--config', file, '--dry-run'], stale.context)).toBe(1)
     expect(stale.lines).toEqual([`release: ${path.join(root, 'notes/de.md')}: changelog: no section for 1.0.0`])
+    const bare = fake({ env: { EXPO_PUBLIC_API: 'x' }, platform: 'linux' })
+    bare.on('npx expo config', () => ({ stdout: JSON.stringify(EXPO) }))
+    expect(await main(['android', '--config', file, '--dry-run'], bare.context)).toBe(1)
+    expect(bare.lines).toEqual([`release: ${path.join(root, 'notes/de.md')}: changelog: no section for 1.0.0`])
   })
 
   it('leaves out the steps --until skips', async () => {
@@ -167,6 +171,7 @@ describe('dry run', () => {
       '  2. gradlew bundleRelease, signed with the upload key, then check its signer and permissions',
     ])
     const missing = fake({ env: { ...env, ACME_RELEASE_PLAY_SERVICE_ACCOUNT: '' }, platform: 'linux' })
+    missing.on('npx expo config', () => ({ stdout: JSON.stringify(EXPO) }))
     expect(await main(['android', '--config', file, '--dry-run'], missing.context)).toBe(1)
     expect(missing.lines).toEqual(['release: ACME_RELEASE_PLAY_SERVICE_ACCOUNT is not set'])
   })
@@ -197,6 +202,7 @@ describe('dry run', () => {
     done.on('npx expo config', () => ({ stdout: JSON.stringify(EXPO) }))
     expect(await main(['ios', '--config', file, '--dry-run', '--until', 'done'], done.context)).toBe(0)
     const build = fake({ platform: 'linux', env: { EXPO_PUBLIC_API: 'x' } })
+    build.on('npx expo config', () => ({ stdout: JSON.stringify(EXPO) }))
     expect(await main(['android', '--config', file, '--dry-run', '--until', 'build'], build.context)).toBe(1)
     expect(build.lines).toEqual(['release: ACME_RELEASE_ANDROID_UPLOAD_KEYSTORE is not set'])
   })

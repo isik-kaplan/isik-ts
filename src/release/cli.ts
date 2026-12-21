@@ -81,10 +81,6 @@ async function dryRun(context: Context, options: Options, credentials: Credentia
     await context.run('which', [tool], { capture: true }).catch(() => missing.push(tool))
   }
   if (missing.length > 0) throw new Error(`release: this machine has no ${missing.join(', ')}`)
-  const needed = CREDENTIAL_ITEMS[options.platform].filter(
-    (item) => !(options.until === 'build' && item === 'play-service-account')
-  )
-  for (const item of needed) await credentials(item)
   const app = await appIdentity(
     context,
     path.join(root, config.app),
@@ -92,6 +88,10 @@ async function dryRun(context: Context, options: Options, credentials: Credentia
     buildEnv(context.env, config.credentials.service)
   )
   const notes = await releaseNotes(root, config.notes, app.version, options.platform)
+  const needed = CREDENTIAL_ITEMS[options.platform].filter(
+    (item) => !(options.until === 'build' && item === 'play-service-account')
+  )
+  for (const item of needed) await credentials(item)
   const languages = notes ? ` with release notes in ${notes.map((note) => note.locale).join(', ')}` : ''
   const steps =
     options.platform === 'ios'

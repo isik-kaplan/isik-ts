@@ -77,7 +77,8 @@ For the app config's version, a release reads the section of every file, as plai
 - `notes.locales` has no store locale for a file's language;
 - a language's text is longer than the store takes: 500 characters on Play, 4000 for TestFlight.
 
-The dry run makes the same checks and names the locales in its plan.
+The dry run makes the same checks before it reads any credential, so a project without secrets (CI,
+say) can check its notes, and it names the locales in its plan.
 
 - Android sends the notes as the track release's `releaseNotes`, one per locale.
 - iOS sets the build's TestFlight What to Test (`betaBuildLocalizations`) per locale once the build
