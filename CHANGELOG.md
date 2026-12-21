@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `@isikk/core/changelog`: types for isik's `GET /v0/changelog/` (`Release`, `ReleaseSection`,
+  `ChangeKind`, `CHANGE_KINDS`), `compareVersions` for MAJOR.MINOR.PATCH, and `newerRelease` for an
+  app's "a newer version is out" line.
+
+### Fixed
+
+- `docs/purchases.md`: held features come from isik's features list (`/me` has none), and
+  `react-native-purchases` should be pinned to 11.x until Expo SDK 58.
+
 ## [0.33.0] - 2026-12-20
 
 ### Added

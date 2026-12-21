@@ -9,6 +9,7 @@ export default defineConfig({
     'webauthn/index': 'src/webauthn/index.ts',
     'webpush/index': 'src/webpush/index.ts',
     'purchases/index': 'src/purchases/index.ts',
+    'changelog/index': 'src/changelog/index.ts',
     'testing/index': 'src/testing/index.ts',
     'node/index': 'src/node/index.ts',
     'codegen/index': 'src/codegen/index.ts',

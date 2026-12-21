@@ -1,6 +1,6 @@
 {
   "name": "@isikk/core",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "description": "Everyday TypeScript utilities.",
   "license": "MIT",
   "author": {
@@ -67,6 +67,11 @@
       "types": "./dist/purchases/index.d.ts",
       "import": "./dist/purchases/index.js",
       "require": "./dist/purchases/index.cjs"
+    },
+    "./changelog": {
+      "types": "./dist/changelog/index.d.ts",
+      "import": "./dist/changelog/index.js",
+      "require": "./dist/changelog/index.cjs"
     },
     "./testing": {
       "types": "./dist/testing/index.d.ts",

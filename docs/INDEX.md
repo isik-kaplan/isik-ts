@@ -79,6 +79,12 @@ Framework-agnostic, no peer dependencies beyond `date-fns`.
   `unlockAfterPurchase`: selling through a swappable store provider while gating on the backend's
   features (no peers; pass in `react-native-purchases`)
 
+## Changelog (`@isikk/core/changelog`)
+
+- [changelog.md](changelog.md) - `Release`, `ReleaseSection`, `ChangeKind`, `CHANGE_KINDS`,
+  `compareVersions`, `newerRelease`: isik's changelog endpoint, and whether a newer version is out
+  (no peers)
+
 ## Testing (`@isikk/core/testing`)
 
 - [testing.md](testing.md) - `expectUniqueAccessibleNames` (optional peers: `@testing-library/dom`,
