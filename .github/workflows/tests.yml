@@ -15,8 +15,48 @@ on:
         default: false
 
 jobs:
+  # What a push or pull request changed. Docs only (docs/, the top-level .md files, LICENSE): no
+  # test reads them, so only lint runs. A version bump is a release, since Publish runs after these
+  # jobs when package.json's version isn't on npm yet, so it runs mutation testing cold: every
+  # mutant against the whole suite. Any other change reuses the last run's results for the code and
+  # tests it didn't touch.
+  changes:
+    name: changes
+    runs-on: ubuntu-22.04
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+      cold: ${{ steps.changes.outputs.cold }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Docs only, and cold on a version bump or when asked
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # No base to diff against (a manual run, a new branch) counts as code.
+          CHANGED=$(git diff --name-only "$BASE" "$GITHUB_SHA" 2>/dev/null || true)
+          if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qvE '^(docs/.*|[^/]*\.md|LICENSE)$'; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+          LOCAL_VERSION=$(node -p "require('./package.json').version")
+          PUBLISHED_VERSION=$(npm view @isikk/core version 2>/dev/null || echo "")
+          if [ "$LOCAL_VERSION" != "$PUBLISHED_VERSION" ] || [ "${{ inputs.cold }}" = "true" ]; then
+            echo "cold=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cold=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version $LOCAL_VERSION, npm $PUBLISHED_VERSION"
+          cat "$GITHUB_OUTPUT"
+
   test:
     name: test (node ${{ matrix.node-version }}, ${{ matrix.os-version }})
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
@@ -44,13 +84,17 @@ jobs:
       # safety of @isikk/core/next/config rests on properties only the build can have
       # (no process.env in the browser output, a surviving 'use client' directive).
       - name: Build package
+        if: needs.changes.outputs.code == 'true'
         run: npm run build
 
       - name: Run tests with coverage
+        if: needs.changes.outputs.code == 'true'
         run: npm run test:coverage
 
   integration:
     name: integration (next build)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-22.04
 
     steps:
@@ -72,33 +116,10 @@ jobs:
       - name: Run integration tests
         run: npm run test:integration
 
-  # A version bump is a release: Publish runs after these jobs when package.json's version isn't on
-  # npm yet. So a bump runs mutation testing cold, every mutant against the whole suite, and any
-  # other push reuses the last run's results for the code and tests it didn't change.
-  mutation-mode:
-    name: mutation mode
-    runs-on: ubuntu-22.04
-    outputs:
-      cold: ${{ steps.mode.outputs.cold }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Cold on a version bump or when asked
-        id: mode
-        run: |
-          LOCAL_VERSION=$(node -p "require('./package.json').version")
-          PUBLISHED_VERSION=$(npm view @isikk/core version 2>/dev/null || echo "")
-          if [ "$LOCAL_VERSION" != "$PUBLISHED_VERSION" ] || [ "${{ inputs.cold }}" = "true" ]; then
-            echo "cold=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "cold=false" >> "$GITHUB_OUTPUT"
-          fi
-          echo "version $LOCAL_VERSION, npm $PUBLISHED_VERSION, cold: $(tail -1 "$GITHUB_OUTPUT")"
-
   mutation:
     name: mutation testing (${{ matrix.shard.name }})
-    needs: mutation-mode
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -135,13 +156,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Stryker's incremental mode diffs only the mutated files and the test files. What else decides
+      # a test's outcome (its helpers, fixtures, the configs, the lockfile) goes in the cache key, so
+      # changing any of it starts the shard over. Docs and changelogs don't.
+      - name: Hash what the tests depend on
+        id: inputs
+        run: >-
+          echo "hash=${{ hashFiles('package-lock.json', '*.config.ts', 'vitest.setup.ts',
+          'stryker.config.json', 'tsconfig.json', 'protocol/**', 'tests/**', '!tests/**/*.test.ts',
+          '!tests/**/*.test.tsx') }}" >> "$GITHUB_OUTPUT"
+
       - name: Restore the last mutation results
-        if: needs.mutation-mode.outputs.cold != 'true'
+        if: needs.changes.outputs.cold != 'true'
         uses: actions/cache/restore@v4
         with:
           path: reports/stryker-incremental.json
-          key: stryker-${{ matrix.shard.id }}-${{ github.sha }}
-          restore-keys: stryker-${{ matrix.shard.id }}-
+          key: stryker-${{ matrix.shard.id }}-${{ steps.inputs.outputs.hash }}-${{ github.sha }}
+          restore-keys: stryker-${{ matrix.shard.id }}-${{ steps.inputs.outputs.hash }}-
 
       # Its own jobs rather than a step in the matrix above: it reruns the suite once per mutant,
       # so it runs in minutes against the unit suite's seconds, and there is nothing to learn from
@@ -149,11 +180,11 @@ jobs:
       # stryker.config.json's `thresholds.break`. --force runs every mutant and still writes the
       # results the next push reuses.
       - name: Run mutation tests
-        run: npx stryker run --incremental ${{ needs.mutation-mode.outputs.cold == 'true' && '--force' || '' }} --mutate '${{ matrix.shard.mutate }}'
+        run: npx stryker run --incremental ${{ needs.changes.outputs.cold == 'true' && '--force' || '' }} --mutate '${{ matrix.shard.mutate }}'
 
       - name: Keep the results for the next push
         if: always() && hashFiles('reports/stryker-incremental.json') != ''
         uses: actions/cache/save@v4
         with:
           path: reports/stryker-incremental.json
-          key: stryker-${{ matrix.shard.id }}-${{ github.sha }}-${{ github.run_attempt }}
+          key: stryker-${{ matrix.shard.id }}-${{ steps.inputs.outputs.hash }}-${{ github.sha }}-${{ github.run_attempt }}
