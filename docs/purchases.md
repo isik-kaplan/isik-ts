@@ -60,8 +60,11 @@ if ((await store.buy(offers[0])) === 'bought') {
 
 `revenueCatProvider({ sdk, platform, keys })` adapts `react-native-purchases`. Pass its default
 export as `sdk`; this package never imports it or React Native, so the app pins its own version
-(checked against 12). `keys` holds RevenueCat's public SDK keys per store (`ios`, `android`). A
-platform without a key, `web` included, answers false from `configure`.
+(checked against 11.1 and 12). `keys` holds RevenueCat's public SDK keys per store (`ios`,
+`android`). A platform without a key, `web` included, answers false from `configure`.
+
+Until Expo SDK 58, pin 11.x. The iOS dependency of 12.x, PurchasesHybridCommon 21, isn't on
+CocoaPods trunk and needs React Native 0.88 or later, so `pod install` fails on Expo 57.
 
 The SDK is configured once, for the first account. A later account logs in (`Purchases.logIn`)
 instead, as RevenueCat asks; configuring the same account again does nothing.
