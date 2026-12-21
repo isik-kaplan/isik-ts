@@ -7,6 +7,12 @@ on:
   pull_request:
     branches:
       - master
+  workflow_dispatch:
+    inputs:
+      cold:
+        description: Run every mutant, ignoring the last run's results
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -66,9 +72,56 @@ jobs:
       - name: Run integration tests
         run: npm run test:integration
 
-  mutation:
-    name: mutation testing
+  # A version bump is a release: Publish runs after these jobs when package.json's version isn't on
+  # npm yet. So a bump runs mutation testing cold, every mutant against the whole suite, and any
+  # other push reuses the last run's results for the code and tests it didn't change.
+  mutation-mode:
+    name: mutation mode
     runs-on: ubuntu-22.04
+    outputs:
+      cold: ${{ steps.mode.outputs.cold }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cold on a version bump or when asked
+        id: mode
+        run: |
+          LOCAL_VERSION=$(node -p "require('./package.json').version")
+          PUBLISHED_VERSION=$(npm view @isikk/core version 2>/dev/null || echo "")
+          if [ "$LOCAL_VERSION" != "$PUBLISHED_VERSION" ] || [ "${{ inputs.cold }}" = "true" ]; then
+            echo "cold=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cold=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version $LOCAL_VERSION, npm $PUBLISHED_VERSION, cold: $(tail -1 "$GITHUB_OUTPUT")"
+
+  mutation:
+    name: mutation testing (${{ matrix.shard.name }})
+    needs: mutation-mode
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      # Shards of roughly equal mutant counts, from a full run. The last one takes everything the
+      # others leave out, so a new folder is always mutated somewhere.
+      matrix:
+        shard:
+          - id: sync-engine
+            name: sync engine
+            mutate: 'src/sync/engine.ts'
+          - id: sync
+            name: sync
+            mutate: 'src/sync/**/*.ts,!src/sync/engine.ts'
+          - id: release
+            name: release
+            mutate: 'src/release/**/*.ts,src/changelog/**/*.ts'
+          - id: codegen
+            name: codegen next node richtext
+            mutate: 'src/codegen/**/*.ts,src/next/**/*.ts,src/next/**/*.tsx,src/node/**/*.ts,src/richtext/**/*.ts'
+          - id: rest
+            name: rest
+            mutate: >-
+              src/**/*.ts,src/**/*.tsx,!src/sync/**,!src/release/**,!src/changelog/**,!src/codegen/**,!src/next/**,!src/node/**,!src/richtext/**
 
     steps:
       - uses: actions/checkout@v4
@@ -82,9 +135,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Its own job rather than a step in the matrix above: it reruns the whole suite once per
-      # mutant, so it runs in minutes against the unit suite's ~2s and there is nothing to learn
-      # from repeating it across three Node versions. Fails the build if the score drops below
-      # stryker.config.json's `thresholds.break`.
+      - name: Restore the last mutation results
+        if: needs.mutation-mode.outputs.cold != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: reports/stryker-incremental.json
+          key: stryker-${{ matrix.shard.id }}-${{ github.sha }}
+          restore-keys: stryker-${{ matrix.shard.id }}-
+
+      # Its own jobs rather than a step in the matrix above: it reruns the suite once per mutant,
+      # so it runs in minutes against the unit suite's seconds, and there is nothing to learn from
+      # repeating it across three Node versions. Fails if the score drops below
+      # stryker.config.json's `thresholds.break`. --force runs every mutant and still writes the
+      # results the next push reuses.
       - name: Run mutation tests
-        run: npm run test:mutation
+        run: npx stryker run --incremental ${{ needs.mutation-mode.outputs.cold == 'true' && '--force' || '' }} --mutate '${{ matrix.shard.mutate }}'
+
+      - name: Keep the results for the next push
+        if: always() && hashFiles('reports/stryker-incremental.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: reports/stryker-incremental.json
+          key: stryker-${{ matrix.shard.id }}-${{ github.sha }}-${{ github.run_attempt }}

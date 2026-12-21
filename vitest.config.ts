@@ -2,7 +2,9 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    environment: 'jsdom',
+    // Node unless a test file asks for jsdom (`// @vitest-environment jsdom`): most suites need no
+    // DOM, and setting up jsdom for every file cost more than their tests.
+    environment: 'node',
     env: { TZ: 'UTC' },
     unstubEnvs: true,
     setupFiles: ['./vitest.setup.ts'],

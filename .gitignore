@@ -10,6 +10,7 @@ dist
 coverage
 .stryker-tmp
 reports/mutation
+reports/stryker-incremental.json
 
 # Integration fixture: built output and the packed tarball installed into it
 fixtures/**/node_modules

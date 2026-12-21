@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { fc, test } from '@fast-check/vitest'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

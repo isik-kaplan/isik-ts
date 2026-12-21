@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { act, render, renderHook } from '@testing-library/react'
 
 import type { ChangeEvent } from 'react'
