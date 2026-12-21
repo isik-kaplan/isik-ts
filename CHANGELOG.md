@@ -9,9 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- `@isikk/core/changelog`: `ReleaseNotes` for isik's `GET /v0/release-notes/`, `compareVersions`
-  for MAJOR.MINOR.PATCH, `newerRelease` for an app's "a newer version is out" line, and `notesFor` /
-  `storeText` for `RELEASE_NOTES/<lang>.md` files.
+- `@isikk/core/changelog`: `ReleaseNotes` for `GET /v0/release-notes/`, which the isik template's
+  backend serves, `compareVersions` for MAJOR.MINOR.PATCH, `newerRelease` for an app's "a newer
+  version is out" line, and `notesFor` / `storeText` for `RELEASE_NOTES/<lang>.md` files.
 - `isikk-release` sends release notes to the stores when `release.config.json` has `notes`: Play's
   track release notes and TestFlight's What to Test, one per language. Missing English notes, notes
   that have fallen behind, and text longer than the store takes fail the release before it builds.

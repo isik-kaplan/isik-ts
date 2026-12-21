@@ -1,4 +1,7 @@
-/** One release from isik's `GET /v0/release-notes/`, newest first, Unreleased left out, in the request's language. */
+/**
+ * One release from `GET /v0/release-notes/` (the isik template's backend), newest first, Unreleased
+ * left out, in the request's language.
+ */
 export type ReleaseNotes = { version: string; date: string; notes: string[] }
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/

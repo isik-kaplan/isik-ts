@@ -1,8 +1,8 @@
 # Changelog (`@isikk/core/changelog`)
 
-Release notes for people using the app: isik's `GET /v0/release-notes/`, the "a newer version is
-out" line, and the `RELEASE_NOTES` files that `isikk-release` sends to the stores. Pure TypeScript,
-no React.
+Release notes for people using the app: `GET /v0/release-notes/`, which a project from the isik
+template serves on top of isik's `isik.changelog`, the "a newer version is out" line, and the
+`RELEASE_NOTES` files that `isikk-release` sends to the stores. Pure TypeScript, no React.
 
 ```ts
 import { type ReleaseNotes, newerRelease } from '@isikk/core/changelog'
@@ -15,8 +15,8 @@ if (newer) showLine(`Version ${newer.version} is out`)
 ## Types
 
 - `ReleaseNotes`: `{ version, date, notes }`, as `GET /v0/release-notes/` lists them: newest first,
-  Unreleased left out, in the request's language. `date` is ISO (`2026-12-21`), and `notes` are
-  plain-text entries.
+  Unreleased left out, in the request's language (`?language=` or `Accept-Language`, English as the
+  fallback). `date` is ISO (`2026-12-21`), and `notes` are plain-text entries.
 
 ## Versions
 
