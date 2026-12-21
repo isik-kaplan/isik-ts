@@ -1,8 +1,14 @@
 import path from 'path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { NOTES_LIMIT, releaseNotes } from '../../src/release/notes'
 import { folder } from './support'
+
+// Reversed, so a missing sort shows on every file system: macOS lists a folder sorted already.
+vi.mock('fs/promises', async (original) => {
+  const actual = await original<typeof import('fs/promises')>()
+  return { ...actual, readdir: async (dir: string) => (await actual.readdir(dir)).reverse() }
+})
 
 const section = (version: string, ...entries: string[]) =>
   `## [Unreleased]\n\n## [${version}] - 2026-12-21\n\n${entries.map((entry) => `- ${entry}`).join('\n')}\n`

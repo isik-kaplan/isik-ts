@@ -393,6 +393,17 @@ describe('releaseIos', () => {
     expect(h.requests).toEqual([])
   })
 
+  it("refuses notes longer than TestFlight's 4000 characters before building", async () => {
+    const h = harness()
+    mkdirSync(path.join(h.root, 'notes'))
+    writeFileSync(path.join(h.root, 'notes/en.md'), `## [1.0.0] - 2026-12-21\n- ${'a'.repeat(3999)}\n`)
+    h.loaded.config.notes = { dir: 'notes' }
+    await expect(releaseIos(h.context, h.loaded, h.credentials, 'done')).rejects.toThrow(
+      'are 4001 characters, over the 4000 the store takes'
+    )
+    expect(h.commands().some((command) => command.startsWith('xcodebuild'))).toBe(false)
+  })
+
   it('stops at a checked .ipa with --until build, asking App Store Connect only for the profile', async () => {
     const h = harness({ existing: true })
     const { artifact } = await releaseIos(h.context, h.loaded, h.credentials, 'build')
