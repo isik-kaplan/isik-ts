@@ -18,6 +18,15 @@ export interface StoreNotes {
 export const NOTES_LIMIT: Record<Platform, number> = { android: 500, ios: 4000 }
 
 /**
+ * The release-notes files among a folder's entries: the `.md` files, `en.md` first and the rest
+ * sorted, so the order doesn't depend on how the file system lists a folder.
+ */
+export function notesFiles(names: readonly string[]): string[] {
+  const files = names.filter((name) => name.endsWith('.md')).sort()
+  return files.includes('en.md') ? ['en.md', ...files.filter((name) => name !== 'en.md')] : files
+}
+
+/**
  * The notes for `version` from every `<lang>.md` in the config's notes folder, English first. Fails
  * without `en.md`, without a section for the version in any file, for a language that
  * `notes.locales` doesn't map, and for text longer than the store takes. Null when the config has no
@@ -32,10 +41,10 @@ export async function releaseNotes(
   if (!notes) return null
   const dir = path.resolve(root, notes.dir)
   const locales = notes.locales ?? { en: 'en-US' }
-  const files = (await readdir(dir).catch(() => [] as string[])).filter((name) => name.endsWith('.md')).sort()
-  if (!files.includes('en.md')) throw new Error(`release: ${dir} has no en.md, the English release notes`)
+  const files = notesFiles(await readdir(dir).catch(() => [] as string[]))
+  if (files[0] !== 'en.md') throw new Error(`release: ${dir} has no en.md, the English release notes`)
   const found: StoreNotes[] = []
-  for (const file of ['en.md', ...files.filter((name) => name !== 'en.md')]) {
+  for (const file of files) {
     const language = file.slice(0, -'.md'.length)
     const locale = Object.prototype.hasOwnProperty.call(locales, language) ? locales[language] : undefined
     if (!locale) throw new Error(`release: notes.locales has no store locale for ${file}: add "${language}"`)

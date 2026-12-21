@@ -15,7 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `isikk-release` sends release notes to the stores when `release.config.json` has `notes`: Play's
   track release notes and TestFlight's What to Test, one per language. Missing English notes, notes
   that have fallen behind, and text longer than the store takes fail the release before it builds,
-  and `--dry-run` checks them before it reads any credential.
+  and `--dry-run` checks them before it reads any credential. `releaseNotes` reads them, and
+  `notesFiles` orders a notes folder's files: `en.md` first, the rest sorted.
 
 ### Fixed
 

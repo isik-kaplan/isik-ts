@@ -1,18 +1,19 @@
 import path from 'path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import { NOTES_LIMIT, releaseNotes } from '../../src/release/notes'
+import { NOTES_LIMIT, notesFiles, releaseNotes } from '../../src/release/notes'
 import { folder } from './support'
-
-// Sorted backwards, so a missing sort shows on every file system: macOS lists a folder sorted, and
-// Linux in no order a test can rely on.
-vi.mock('fs/promises', async (original) => {
-  const actual = await original<typeof import('fs/promises')>()
-  return { ...actual, readdir: async (dir: string) => (await actual.readdir(dir)).sort().reverse() }
-})
 
 const section = (version: string, ...entries: string[]) =>
   `## [Unreleased]\n\n## [${version}] - 2026-12-21\n\n${entries.map((entry) => `- ${entry}`).join('\n')}\n`
+
+describe('notesFiles', () => {
+  it('keeps the .md files, en.md first and the rest sorted, whatever order the folder lists them in', () => {
+    expect(notesFiles(['fr.md', 'README.txt', 'de.md', 'en.md', 'ar.md'])).toEqual(['en.md', 'ar.md', 'de.md', 'fr.md'])
+    expect(notesFiles(['fr.md', 'de.md'])).toEqual(['de.md', 'fr.md'])
+    expect(notesFiles(['notes.txt'])).toEqual([])
+  })
+})
 
 describe('releaseNotes', () => {
   it('reads every language in the folder, English first, mapped to store locales', async () => {
