@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `docs/purchases.md`: a plan's values are isik's feature effects, from the template's
+  `GET /v0/users/me/feature-effects/`. Fetch them again once `unlockAfterPurchase` confirms, and
+  type them with the app's own API client.
+
 ## [0.34.0] - 2026-12-21
 
 ### Added

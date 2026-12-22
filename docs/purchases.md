@@ -95,5 +95,12 @@ webhook reaches the backend a little after the store answers, so it:
 The backend stays the authority. Keep the store's features only for this session: the next launch
 reads the backend's features alone, and if the webhook never arrived, they aren't there.
 
+A plan's values (a storage quota, days of history) are feature effects (isik 0.77.0 and later), and
+only the backend knows them: the template serves the signed-in person's at
+`GET /v0/users/me/feature-effects/`, as `{"effects": {key: {label, fields, values}}}`. Fetch them
+again once `unlockAfterPurchase` answers `confirmed: true`. Before that, the backend still has the
+old plan, and so do its values. Type them with the app's generated API client; this package has no
+types for them, since each app's effects are its own.
+
 Options: `provider`, `mapping`, `fetchFeatures`, `onFeatures`, and optionally `attempts`, `delay`
 and `sleep` (for tests).
