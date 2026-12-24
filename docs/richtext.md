@@ -72,3 +72,109 @@ const extensions = [StarterKit, Variable]
   isn't read as a variable.
 - As text it's the value, else `{{name}}`, as isik's `to_text` and `to_markdown` render it.
 - `isVariableName(name)` checks for an identifier, `[A-Za-z_][A-Za-z0-9_]*`, which is what isik requires of a declared name.
+
+## References
+
+A reference points at something in the app (a person, a document) from inside a text. isik stores its kind, id, how
+it's shown and its last known text; where it leads comes beside the document, so nobody gets an address they may not
+see. Three subpaths:
+
+| Subpath                           | For                                         | Peers                        |
+| --------------------------------- | ------------------------------------------- | ---------------------------- |
+| `@isikk/core/richtext/references` | showing one, and the search behind a picker | none; works in React Native  |
+| `@isikk/core/richtext/tiptap`     | the `Reference` node                        | `@tiptap/core`               |
+| `@isikk/core/richtext/picker`     | typing one in an editor                     | `@tiptap/core`, `@tiptap/pm` |
+
+### Showing one
+
+```ts
+import { displayReference } from '@isikk/core/richtext/references'
+
+// node.attrs is { kind, id, show, text }; `references` is the list isik sends beside the document.
+const { text, href } = displayReference(node.attrs, references, { baseUrl: 'https://app.example.com' })
+```
+
+- `text` is the resolved text, else the node's own. `href` is null when there's nowhere safe to go: nothing was
+  resolved, the reader may not see the target (`hidden`), or the address isn't http(s) or a path of the site.
+- `baseUrl` goes before a path. A mobile app needs it; a site doesn't.
+- `findReference(references, attrs)` gives the resolved entry itself, and `referenceHref(href, baseUrl)` checks an address alone.
+
+### The node (`@isikk/core/richtext/tiptap`)
+
+- `Reference` is `reference`: an inline, selectable atom in group `inline`. In the schema file `kind`, `id` and `show`
+  are required, and `text` defaults to `''`. In HTML it's
+  `<span data-reference="kind" data-id="…" data-show="…">text</span>`, and as text it's `text`.
+- `editor.commands.setReferenceShow({ key, text }, pos?)` shows the reference at `pos`, by default the selected one,
+  another way.
+- `findReferences(editor.state.doc, { kind, id, show? })` gives every such node with its position. An item of a refused
+  save (`ReferenceRefusal`) goes in as it is, to point at what was refused.
+
+### Typing one (`@isikk/core/richtext/picker`)
+
+`createReferenceSearch` holds what the picker shows, `ReferencePicker` handles the typing, and drawing it is the app's.
+Make one search for each editor.
+
+```tsx
+import { ReferencePicker } from '@isikk/core/richtext/picker'
+import { createReferenceSearch, referenceOptionId } from '@isikk/core/richtext/references'
+import { Reference } from '@isikk/core/richtext/tiptap'
+
+const search = createReferenceSearch({
+  kinds: () => api.referenceKinds({ field }),
+  search: ({ query, kinds, cursor, filters, signal }) =>
+    api.searchReferences({ field, q: query, kinds, cursor, filters, signal }),
+  target: (kind, id) => api.reference({ field, kind, id }),
+})
+
+const extensions = [
+  StarterKit,
+  Reference,
+  ReferencePicker.configure({
+    search,
+    onAsking: setAsking, // null once it ends
+    onResolved: (reference) => setReferences((all) => [...all, reference]),
+  }),
+]
+
+const state = useSyncExternalStore(search.subscribe, search.getState, search.getState)
+```
+
+isik's address takes each filter as `<kind>.<name>=value`, repeated for several values.
+
+`createReferenceSearch` also takes `only` (kinds of the field to offer), `mentions` (how a kind is typed here, by kind,
+in place of what the server declares), `debounce` (200 ms) and `minLength` (0 letters).
+
+**What opens it.** Each kind's `mentions`, from the kinds endpoint. The last opening typed wins, and the longest where
+several start alike. A one-sign opening doesn't open right after a letter or a digit, so an email address stays one; after
+Chinese, Japanese, Thai and other scripts without spaces it does. A space right after the opening closes the picker, so
+`# ` still makes a heading and `- ` a list. It never opens in code, on text that was already there, or for `{{`,
+which is the variables'. It ends by itself when a query of several words finds nothing.
+
+**Keys.** Up and Down go round the options, Enter or Tab puts the active one in with its kind's first show, and Escape
+closes. The forward arrow (Right, or Left in right-to-left text) opens the ways to show the active option, and the other
+closes them. None of them act during an IME composition.
+
+**Closings.** Typing a kind's closing (`[[Ann]]`) takes the only loaded option that matches, or the one the writer moved to
+with the arrows if it matches; letter case and spaces at the ends don't count. Without a match it stays text, and with
+several the picker stays open. When the search hasn't answered yet the text is replaced once it does, if it's still unchanged.
+A name holding another kind's opening (`[[Unit #4]]` where `#` opens one too) asks for that other kind.
+
+**Undo.** Putting one in is an undo step of its own, so undo gives back what was typed.
+
+**`onAsking`** gives `{ query, clientRect(), insert(target?), dismiss() }`. Call `insert({ kind, id, show? })` for a click, on
+`mousedown` with its default prevented so the editor keeps focus. Clicks elsewhere don't close it; call `dismiss` for those.
+
+**The state** (`search.getState()`):
+
+- `groups`, one for each kind asked for: `results`, `next` (null when there's no more), `shows`, `filters`, `values`,
+  `status` (`idle`, `loading`, `ready` or `failed`), `error`, and `stale` while its results are for an earlier query.
+  Show `failed` with a retry, not as "nothing found".
+- `active` and `activeId`, for `aria-activedescendant`: give each option `id={referenceOptionId(kind, id)}`, and each way to
+  show it `referenceOptionId(kind, id, show)`.
+- `shows`, once open: `items` with `text` and `href`, null until the target answers, and the `active` index.
+
+`loadMore(kind)`, `retry(kind)`, `setFilter(kind, name, values)` and `activate({ kind, id, show? })` are for its buttons and
+pointer. Use `mousemove` for `activate`, as a list opening under a still pointer fires `mouseenter`.
+
+**The kinds** load when the editor opens. They depend on who is signed in: make a new search, or call `search.load()`, when
+the account changes, and call it again when `kindsStatus` is `failed`, as until then no opening does anything.

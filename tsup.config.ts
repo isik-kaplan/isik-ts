@@ -17,6 +17,8 @@ export default defineConfig({
     'release/index': 'src/release/index.ts',
     'richtext/index': 'src/richtext/index.ts',
     'richtext/tiptap/index': 'src/richtext/tiptap.ts',
+    'richtext/references/index': 'src/richtext/references.ts',
+    'richtext/picker/index': 'src/richtext/picker.ts',
     'sync/index': 'src/sync/index.ts',
     'sync/react/index': 'src/sync/react.ts',
     'next/middleware/index': 'src/next/middleware.ts',

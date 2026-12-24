@@ -1,6 +1,6 @@
 {
   "name": "@isikk/core",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "description": "Everyday TypeScript utilities.",
   "license": "MIT",
   "author": {
@@ -103,6 +103,16 @@
       "import": "./dist/richtext/tiptap/index.js",
       "require": "./dist/richtext/tiptap/index.cjs"
     },
+    "./richtext/references": {
+      "types": "./dist/richtext/references/index.d.ts",
+      "import": "./dist/richtext/references/index.js",
+      "require": "./dist/richtext/references/index.cjs"
+    },
+    "./richtext/picker": {
+      "types": "./dist/richtext/picker/index.d.ts",
+      "import": "./dist/richtext/picker/index.js",
+      "require": "./dist/richtext/picker/index.cjs"
+    },
     "./sync": {
       "types": "./dist/sync/index.d.ts",
       "import": "./dist/sync/index.js",
@@ -183,6 +193,7 @@
   "peerDependencies": {
     "@testing-library/dom": ">=10",
     "@tiptap/core": ">=3",
+    "@tiptap/pm": ">=3",
     "dom-accessibility-api": ">=0.5",
     "next": ">=14",
     "react": ">=18"
@@ -198,6 +209,9 @@
       "optional": true
     },
     "@tiptap/core": {
+      "optional": true
+    },
+    "@tiptap/pm": {
       "optional": true
     },
     "dom-accessibility-api": {

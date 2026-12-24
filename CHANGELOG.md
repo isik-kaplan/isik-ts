@@ -9,6 +9,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- References in rich text, as isik's RichTextField stores them: `@isikk/core/richtext/tiptap` has the
+  `Reference` node, its `setReferenceShow` command and `findReferences`, which finds what a refused
+  save names. `@isikk/core/richtext/references` shows one safely with `displayReference`, needing no
+  editor, and holds the search behind a picker in `createReferenceSearch`.
+- `@isikk/core/richtext/picker`: `ReferencePicker` asks for a reference where its kind's opening is
+  typed (`@`, `[[`, whatever the server declares) and puts it in with the keys, a click or the
+  closing. It needs `@tiptap/pm`, a new optional peer.
 - `docs/purchases.md`: a plan's values are isik's feature effects, from the template's
   `GET /v0/users/me/feature-effects/`. Fetch them again once `unlockAfterPurchase` confirms, and
   type them with the app's own API client.
