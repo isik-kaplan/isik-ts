@@ -10,6 +10,7 @@ import {
   createReferenceSearch,
   displayReference,
   findReference,
+  referenceFilterId,
   referenceHref,
   referenceOptionId,
 } from '../../src/richtext/references'
@@ -175,8 +176,9 @@ describe('createReferenceSearch: the kinds', () => {
     const search = createReferenceSearch({ kinds, search: vi.fn(), target: vi.fn() })
     expect(search.getState()).toEqual({
       ...{ kinds: [], kindsStatus: 'idle', open: false, query: '', groups: [] },
-      ...{ active: null, activeId: null, moved: false, shows: null },
+      ...{ active: null, activeId: null, moved: false, shows: null, filters: null },
     })
+    expect(search.findTyped).toBeNull()
     expect(kinds).not.toHaveBeenCalled()
   })
 
@@ -794,5 +796,176 @@ describe('createReferenceSearch: answer', () => {
     await flush()
     await asked[3].fail()
     expect(await search.answer()).toEqual([{ kind: 'person', id: '1', text: 'P1' }])
+  })
+})
+
+describe('createReferenceSearch: the open filters', () => {
+  const choices = [
+    { value: 'a', label: 'A' },
+    { value: 'b', label: 'B' },
+  ]
+  const filtered: ReferenceKind = {
+    ...person,
+    filters: [
+      { name: 'team', label: 'Team', type: 'choice', multiple: true, choices },
+      { name: 'active', label: 'Active', type: 'boolean', multiple: false, choices: null },
+      { name: 'office', label: 'Office', type: 'choice', multiple: false, choices: null },
+      { name: 'city', label: 'City', type: 'text', multiple: false, choices: null },
+      { name: 'old', label: 'Old' },
+    ],
+  }
+  const single: ReferenceKind = {
+    ...project,
+    filters: [{ name: 'team', label: 'Team', type: 'choice', multiple: false, choices }],
+  }
+  const start = async (options: Partial<ReferenceSearchOptions> = {}, kinds = [filtered, single]) =>
+    setUp({ kinds: async () => kinds, ...options })
+  const item = (kind: string, name: string, value: string | null, label: string | null = null) => ({
+    ...{ kind, name, value, label },
+  })
+
+  it('lists every value of every filter, and an input only where the app has one', async () => {
+    const { search, state } = await start()
+    expect(search.openFilters()).toBe(true)
+    const items = [
+      item('person', 'team', 'a', 'A'),
+      item('person', 'team', 'b', 'B'),
+      item('person', 'active', 'true'),
+      item('person', 'active', 'false'),
+      item('person', 'city', null),
+      item('person', 'old', null),
+      item('project', 'team', 'a', 'A'),
+      item('project', 'team', 'b', 'B'),
+    ]
+    expect(state().filters).toEqual({ active: 0, items })
+    const named = await start({ filterInputs: { person: ['office'], other: ['x'] } })
+    named.search.openFilters()
+    const inputs = named.state().filters!.items.filter(({ value }) => value === null)
+    expect(inputs.map(({ name }) => name)).toEqual(['office', 'city', 'old'])
+  })
+
+  it('opens nothing without filters, and closes only what is open', async () => {
+    const { search, state } = await start({}, [{ ...person, filters: [] }, project])
+    expect(search.openFilters()).toBe(false)
+    expect(state().filters).toBeNull()
+    expect(search.closeFilters()).toBe(false)
+    expect(search.moveFilter(1)).toBe(false)
+    expect(search.toggleFilter()).toBeNull()
+  })
+
+  it('moves through the values, and from filter to filter, round at either end', async () => {
+    const { search, state, asked } = await start()
+    await asked[0].answer([people('1', '2')])
+    search.openFilters()
+    const at = () => state().filters!.active
+    expect(search.move(-1)).toBe(true)
+    expect(at()).toBe(7)
+    search.move(1)
+    search.move(1)
+    expect(at()).toBe(1)
+    // Opening them again leaves the place.
+    expect(search.openFilters()).toBe(true)
+    expect(at()).toBe(1)
+    const seen = [1, 1, 1, 1, 1, -1, -1, -1, -1, -1].map((step) => {
+      expect(search.moveFilter(step as 1 | -1)).toBe(true)
+      return at()
+    })
+    expect(seen).toEqual([2, 4, 5, 6, 0, 6, 5, 4, 2, 0])
+    expect(state().active).toEqual({ kind: 'person', id: '1' })
+  })
+
+  it('names the active value while open, and the active option after', async () => {
+    const { search, state, asked } = await start()
+    await asked[0].answer([people('1')])
+    search.openFilters()
+    expect(state().activeId).toBe('reference-filter:person:team:a')
+    expect(referenceFilterId({ kind: 'person', name: 'a b', value: null })).toBe('reference-filter:person:a%20b')
+    expect(search.closeFilters()).toBe(true)
+    expect(state().activeId).toBe('reference:person:1')
+  })
+
+  it('turns values on and off, several where the filter takes several, and stays open', async () => {
+    const { search, state, group, asked } = await start()
+    search.openFilters()
+    expect(search.toggleFilter()).toMatchObject({ kind: 'person', name: 'team', value: 'a' })
+    search.toggleFilter({ kind: 'person', name: 'team', value: 'b' })
+    expect(group('person').values).toEqual({ team: ['a', 'b'] })
+    expect(asked[asked.length - 1].filters).toEqual({ person: { team: ['a', 'b'] } })
+    search.toggleFilter()
+    expect(group('person').values).toEqual({ team: ['b'] })
+    for (const value of ['a', 'b']) search.toggleFilter({ kind: 'project', name: 'team', value })
+    expect(group('project').values).toEqual({ team: ['b'] })
+    search.toggleFilter({ kind: 'project', name: 'team', value: 'b' })
+    expect(group('project').values).toEqual({})
+    expect(state().filters?.active).toBe(0)
+  })
+
+  it('leaves a filter with an input to the app, and one it has not got alone', async () => {
+    const { search, asked } = await start()
+    const city = { kind: 'person', name: 'city', value: null }
+    expect(search.toggleFilter(city)).toBe(city)
+    expect(search.toggleFilter({ kind: 'person', name: 'nope', value: 'a' })).toBeNull()
+    expect(search.toggleFilter({ kind: 'nope', name: 'team', value: 'a' })).toBeNull()
+    expect(asked).toHaveLength(1)
+  })
+
+  it('closes on typing and keeps the values', async () => {
+    const { search, state, group } = await start()
+    search.openFilters()
+    search.toggleFilter()
+    search.open(['person', 'project'], 'x')
+    expect(state().filters).toBeNull()
+    expect(group('person').values).toEqual({ team: ['a'] })
+    search.openFilters()
+    search.close()
+    expect(state().filters).toBeNull()
+  })
+
+  it('takes the place of the open shows, and they of it', async () => {
+    const { search, state, asked } = await start()
+    await asked[0].answer([people('1')])
+    search.openShows()
+    search.openFilters()
+    expect(state()).toMatchObject({ shows: null, filters: { active: 0 } })
+    search.openShows()
+    expect(state()).toMatchObject({ shows: { id: '1' }, filters: null })
+  })
+})
+
+describe('createReferenceSearch: typed texts', () => {
+  const found = (text: string, more: object = {}) => ({
+    ...{ text, kind: 'person', id: text, show: 'name', shown: { text, href: null } },
+    ...more,
+  })
+  const { signal } = new AbortController()
+
+  it('asks in parts of the limit, and gives what the parts that answered found', async () => {
+    const typed = vi.fn(async (texts: string[]) => {
+      if (texts.includes('c')) throw new Error('down')
+      return { matches: texts.map((text) => found(text)) }
+    })
+    const { search } = await setUp({ typed, typedLimit: 2 }, false)
+    expect(await search.findTyped!(['a', 'b', 'c', 'd', 'e'], signal)).toEqual([found('a'), found('b'), found('e')])
+    expect(typed.mock.calls).toEqual([
+      [['a', 'b'], signal],
+      [['c', 'd'], signal],
+      [['e'], signal],
+    ])
+  })
+
+  it('sends at most 100 at once unless told otherwise', async () => {
+    const typed = vi.fn(async () => ({ matches: [] }))
+    const { search } = await setUp({ typed }, false)
+    await search.findTyped!(
+      Array.from({ length: 101 }, (_, at) => `${at}`),
+      signal
+    )
+    expect(typed.mock.calls.map(([texts]: unknown[]) => (texts as string[]).length)).toEqual([100, 1])
+  })
+
+  it('drops a kind not offered here, and one with no way to show it', async () => {
+    const typed = async () => ({ matches: [found('a', { kind: 'project' }), found('b', { show: null }), found('c')] })
+    const { search } = await setUp({ typed, only: ['person'] }, false)
+    expect(await search.findTyped!(['a', 'b', 'c'], signal)).toEqual([found('c')])
   })
 })

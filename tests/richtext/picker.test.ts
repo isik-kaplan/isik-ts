@@ -138,10 +138,11 @@ interface Setup {
   search?: Partial<ReferenceSearchOptions>
   extensions?: Extensions
   options?: Partial<EditorOptions>
+  onFilterInput?: (filter: { kind: string; name: string }) => void
 }
 
 /** An editor with the picker, whose search finds the PEOPLE holding the query unless told otherwise. */
-async function setUp({ kinds, content = '<p></p>', search: searching, extensions = [], options }: Setup = {}) {
+async function setUp({ kinds, content = '<p></p>', search: searching, extensions = [], options, ...more }: Setup = {}) {
   const fetching = vi.fn(async ({ query }: { query: string }): Promise<{ groups: ReferenceGroup[] }> => {
     const results = PEOPLE.filter(({ text }) => text.toLowerCase().includes(query.trim().toLowerCase()))
     return { groups: [{ kind: 'person', label: '', shows: [], results, next: null }] }
@@ -167,7 +168,7 @@ async function setUp({ kinds, content = '<p></p>', search: searching, extensions
       StarterKit.configure({ trailingNode: false }),
       Variable,
       Reference,
-      ReferencePicker.configure({ search, onAsking: (asking) => askings.push(asking), onResolved }),
+      ReferencePicker.configure({ search, onAsking: (asking) => askings.push(asking), onResolved, ...more }),
       ...extensions,
     ],
     content: content as never,
@@ -520,6 +521,125 @@ describe('ReferencePicker: keys', () => {
     expect(press('ArrowRight')).toBe(false)
     expect(press('ArrowLeft')).toBe(true)
     expect(search.getState().shows).not.toBeNull()
+  })
+})
+
+describe('ReferencePicker: the filters', () => {
+  const filtered = (): ReferenceKind => ({
+    ...kind('person', ['@']),
+    filters: [
+      { name: 'active', label: 'Active', type: 'boolean', multiple: false, choices: null },
+      { name: 'city', label: 'City', type: 'text', multiple: false, choices: null },
+      { name: 'old', label: 'Old', type: 'boolean', multiple: false, choices: null },
+    ],
+  })
+  const open = async () => {
+    const onFilterInput = vi.fn()
+    const all = await setUp({ kinds: [filtered()], onFilterInput })
+    all.type('@a')
+    await tick()
+    return { ...all, onFilterInput }
+  }
+
+  it('opens them with Alt and Down, and closes them with Alt and Up', async () => {
+    const { press, search, askings } = await open()
+    const { length } = askings
+    expect(press('ArrowUp', { altKey: true })).toBe(false)
+    expect(press('ArrowDown', { altKey: true })).toBe(true)
+    expect(search.getState().filters?.active).toBe(0)
+    expect(press('x', { altKey: true })).toBe(false)
+    expect(press('Enter', { altKey: true })).toBe(false)
+    expect(press('ArrowUp', { altKey: true })).toBe(true)
+    expect(search.getState().filters).toBeNull()
+    expect(askings).toHaveLength(length)
+  })
+
+  it('leaves the key alone without a mention, without filters, or with another key held', async () => {
+    const { press, erase } = await open()
+    for (const held of ['shiftKey', 'ctrlKey', 'metaKey']) {
+      expect(press('ArrowDown', { altKey: true, [held]: true }), held).toBe(false)
+    }
+    erase(2)
+    expect(press('ArrowDown', { altKey: true })).toBe(false)
+    const plain = await setUp()
+    plain.type('@a')
+    expect(plain.press('ArrowDown', { altKey: true })).toBe(false)
+  })
+
+  it('moves, turns a value on and stays open', async () => {
+    const { press, search, text } = await open().then((all) => ({ ...all, text: () => all.editor.getText() }))
+    press('ArrowDown', { altKey: true })
+    press('ArrowDown')
+    for (const [key, values] of [
+      ['Enter', { active: ['false'] }],
+      ['Tab', {}],
+    ] as const) {
+      expect(press(key)).toBe(true)
+      expect(search.getState().groups[0].values).toEqual(values)
+    }
+    expect(search.getState().filters?.active).toBe(1)
+    expect(text()).toBe('@a')
+  })
+
+  it('goes to the next filter with the forward arrow, whichever way the text runs', async () => {
+    const { editor, press, search } = await open()
+    const at = () => search.getState().filters?.active
+    press('ArrowDown', { altKey: true })
+    press('ArrowDown')
+    expect(press('ArrowRight')).toBe(true)
+    expect(at()).toBe(2)
+    expect(press('ArrowLeft')).toBe(true)
+    expect(at()).toBe(0)
+    ;(editor.view.dom.firstElementChild as HTMLElement).style.direction = 'rtl'
+    press('ArrowLeft')
+    expect(at()).toBe(2)
+    press('ArrowRight')
+    expect(at()).toBe(0)
+  })
+
+  it('tells the app when a filter with an input is chosen, and stays open while that has the focus', async () => {
+    const { editor, press, search, asking, onFilterInput } = await open()
+    press('ArrowDown', { altKey: true })
+    press('Enter')
+    expect(onFilterInput).not.toHaveBeenCalled()
+    press('ArrowRight')
+    expect(press('Enter')).toBe(true)
+    expect(onFilterInput.mock.calls).toEqual([[{ kind: 'person', name: 'city' }]])
+    const input = document.body.appendChild(document.createElement('input'))
+    input.focus()
+    await tick()
+    expect(editor.view.hasFocus()).toBe(false)
+    search.setFilter('person', 'city', ['Rome'])
+    await tick()
+    expect(search.getState()).toMatchObject({ open: true, groups: [{ values: { city: ['Rome'] } }] })
+    expect(asking()?.insert({ kind: 'person', id: '1' })).toBe(true)
+    input.remove()
+  })
+
+  it('needs no listener for that', async () => {
+    const { type, press, search } = await setUp({ kinds: [filtered()] })
+    type('@a')
+    press('ArrowDown', { altKey: true })
+    press('ArrowRight')
+    expect(press('Enter')).toBe(true)
+    expect(search.getState().filters?.active).toBe(2)
+  })
+
+  it('closes them with Escape, then the picker, and tells nothing around the editor of either', async () => {
+    const { editor, search, asking, press } = await open()
+    const outside = vi.fn()
+    document.body.addEventListener('keydown', outside)
+    const escape = () =>
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    press('ArrowDown', { altKey: true })
+    expect(escape()).toBe(false)
+    expect(search.getState()).toMatchObject({ open: true, filters: null })
+    expect(escape()).toBe(false)
+    expect(asking()).toBeNull()
+    expect(outside).not.toHaveBeenCalled()
+    escape()
+    expect(outside).toHaveBeenCalledTimes(1)
+    document.body.removeEventListener('keydown', outside)
   })
 })
 

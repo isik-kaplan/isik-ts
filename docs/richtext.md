@@ -141,7 +141,7 @@ const state = useSyncExternalStore(search.subscribe, search.getState, search.get
 
 isik's address takes each filter as `<kind>.<name>=value`, repeated for several values.
 
-`createReferenceSearch` also takes `only` (kinds of the field to offer), `mentions` (how a kind is typed here, by kind,
+`createReferenceSearch` also takes `typed` and `typedLimit` (see "Typed texts"), `filterInputs` (see "Filters"), `only` (kinds of the field to offer), `mentions` (how a kind is typed here, by kind,
 in place of what the server declares), `debounce` (200 ms) and `minLength` (0 letters).
 
 **What opens it.** Each kind's `mentions`, from the kinds endpoint. The last opening typed wins, and the longest where
@@ -160,6 +160,38 @@ several the picker stays open. When the search hasn't answered yet the text is r
 A name holding another kind's opening (`[[Unit #4]]` where `#` opens one too) asks for that other kind.
 
 **Undo.** Putting one in is an undo step of its own, so undo gives back what was typed.
+
+**Typed texts.** A kind can declare texts that become a reference by themselves, such as `ORD-10`. Pass `typed`, and
+`typedLimit` with the project's `typed_limit` (100 by default); without `typed` nothing converts:
+
+```ts
+typed: (texts, signal) => api.typedReferences({ field, texts, signal }), // POST references/typed/
+typedLimit: 100,
+```
+
+- A text is asked about once a space, a sign or Enter follows it, and all those of a paste together. Loading a document or
+  dropping text converts nothing.
+- It has to stand by itself. A letter, a digit, `_`, `-` or `@` next to it makes it part of something longer, as does `.` or
+  `,` beside a digit: `ORD-10-5` and `ORD-10@shop.com` stay text. So does anything in code, a link, a web address or an open
+  mention.
+- It's replaced once the answer comes, if it's still there unchanged and the cursor isn't inside it. When nothing was found,
+  or the request failed, it stays text.
+- One undo gives the text back (for a paste, all of them), and it's left alone until it's edited. `onResolved` hears each one.
+
+**Filters.** Alt+Down opens one list of every filter's values while the picker is open, and Alt+Up or Escape closes it. Up and
+Down move through the values, Left and Right go from filter to filter, and Enter or Tab turns a value on or off and leaves the
+list open. Typing closes it; the values stay for as long as the same mention is typed.
+
+- `search.getState().filters` is `{ items: [{ kind, name, value, label }], active }`, null while closed. Whether a value is on
+  is in the group's `values`. Give each item `id={referenceFilterId(item)}`, and call `toggleFilter(item)` for a click.
+- A boolean's values are `'true'` and `'false'`, with a null `label`: the words are the app's.
+- A text filter is one item with a null `value`. Choosing it calls `onFilterInput({ kind, name })` of `ReferencePicker`: focus
+  your input there and pass what's typed to `setFilter`. The picker stays open meanwhile, and Escape in the input is yours.
+- A filter isik sends no choices for, such as one for a row of a table, isn't in the list. Name it in `filterInputs`
+  (`{ person: ['team'] }`) if the app has an input for it, and it works as a text filter does.
+
+Escape goes no further than the picker, so a dialog around the editor stays open. A dialog that listens in the capture phase,
+as Radix's does, hears it first: have it check `search.getState().open`.
 
 **`onAsking`** gives `{ query, clientRect(), insert(target?), dismiss() }`. Call `insert({ kind, id, show? })` for a click, on
 `mousedown` with its default prevented so the editor keeps focus. Clicks elsewhere don't close it; call `dismiss` for those.

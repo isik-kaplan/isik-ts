@@ -1,27 +1,18 @@
 // Typing a reference in a Tiptap editor: what counts as asking for one, the keys while the picker is open,
 // and putting the node in. The search is `createReferenceSearch`; drawing the picker is the app's.
 import { Extension } from '@tiptap/core'
-import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history'
-import type { ResolvedPos } from '@tiptap/pm/model'
+import { closeHistory } from '@tiptap/pm/history'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 
 import type { ReferenceAttrs, ReferenceChoice, ReferenceKind, ReferenceSearch, ResolvedReference } from './references'
 import { findReferences } from './tiptap'
+import { GAP, blockText, changedAtCursor, endsInWord, standing, typedPlugin } from './typed'
 
-// What isn't text the writer typed: a node, or code.
-const GAP = '\ufffc'
 // The variables' own opening. A picker for those answers it, so nothing after it is a reference.
 const VARIABLE = '{{'
 
-const WORD = /[\p{L}\p{M}\p{Nd}]$/u
-const DIGIT = /\p{Nd}$/u
-// Scripts written without spaces between words, where an opening after a letter is the usual case.
-const UNSPACED =
-  /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Bopomofo}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}\p{scx=Tibetan}]$/u
-
-const mayOpen = (opens: string, before: string) =>
-  [...opens].length > 1 || !WORD.test(before) || (!DIGIT.test(before) && UNSPACED.test(before))
+const mayOpen = (opens: string, before: string) => [...opens].length > 1 || !endsInWord(before)
 
 /** A mention being typed, in the text before the cursor. */
 export interface MentionMatch {
@@ -94,6 +85,8 @@ export interface ReferencePickerOptions {
   onAsking: (asking: ReferenceAsking | null) => void
   /** Hears what a reference just put in shows and where it leads, to add to the document's `references`. */
   onResolved: (reference: ResolvedReference) => void
+  /** Hears a filter chosen with the keys that takes typing, for the app to focus its input. */
+  onFilterInput: (filter: { kind: string; name: string }) => void
 }
 
 /** The mention at the cursor, or one just closed, by its place in the document. */
@@ -131,32 +124,11 @@ const EMPTY: PickerState = { asking: null, closed: [], stopped: null, typed: fal
 
 const pickerKey = new PluginKey<PickerState>()
 
-/** The text before the cursor in its block, a character for each position. */
-function textBefore($from: ResolvedPos): string {
-  let text = ''
-  $from.parent.forEach((node) => {
-    const typed = node.isText && !node.marks.some(({ type }) => type.spec.code)
-    text += typed ? node.text : GAP.repeat(node.nodeSize)
-  })
-  return text.slice(0, $from.parentOffset)
-}
-
-function changedAtCursor(tr: Transaction): boolean {
-  let touches = false
-  tr.mapping.maps.forEach((map, index) => {
-    const rest = tr.mapping.slice(index + 1)
-    map.forEach((_oldFrom, _oldTo, _from, to) => {
-      if (rest.map(to) === tr.selection.from) touches = true
-    })
-  })
-  return touches && !isHistoryTransaction(tr)
-}
-
 function mentionAt(tr: Transaction, kinds: readonly ReferenceKind[]) {
   const { $from, empty } = tr.selection
   const { reference } = tr.doc.type.schema.nodes
   if (!empty || !$from.parent.canReplaceWith($from.index(), $from.index(), reference)) return null
-  const text = textBefore($from)
+  const text = blockText($from.parent).slice(0, $from.parentOffset)
   const match = matchMention(text, kinds)
   return match && { ...match, from: $from.start() + match.from, to: $from.pos, text: text.slice(match.from) }
 }
@@ -165,15 +137,13 @@ const normal = (text: string) => text.trim().normalize().toLowerCase()
 
 /** The next state: what's asked for now, and what of the earlier mentions still stands. */
 function advance(tr: Transaction, before: PickerState, search: ReferenceSearch, editable: boolean): PickerState {
-  const { mapping, doc } = tr
+  const { mapping } = tr
   const { stop }: PickerMeta = tr.getMeta(pickerKey) ?? {}
   const { kinds, active, moved } = search.getState()
   const typed = tr.docChanged ? changedAtCursor(tr) : before.typed && !tr.selectionSet
   const was = before.asking && { ...before.asking, from: mapping.map(before.asking.from) }
   const old = before.stopped && { ...before.stopped, from: mapping.map(before.stopped.from) }
-  const closed = before.closed
-    .map((each) => ({ ...each, from: mapping.map(each.from), to: mapping.map(each.to, -1) }))
-    .filter(({ from, to, text }) => doc.textBetween(from, to, GAP, GAP) === text)
+  const closed = standing(before.closed, tr)
   const next = { ...before, asking: null, closed, stopped: null, typed }
 
   const match = editable ? mentionAt(tr, kinds) : null
@@ -249,7 +219,12 @@ function isRightToLeft(view: EditorView): boolean {
 function handleKey(view: EditorView, event: KeyboardEvent, options: Listening): boolean {
   const { search } = options
   if (!stateOf(view).asking || event.isComposing || view.composing) return false
-  if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return false
+  if (event.shiftKey || event.ctrlKey || event.metaKey) return false
+  if (event.altKey) {
+    if (event.key === 'ArrowDown') return search.openFilters()
+    return event.key === 'ArrowUp' && search.closeFilters()
+  }
+  const inFilters = search.getState().filters !== null
   switch (event.key) {
     case 'ArrowDown':
       return search.move(1)
@@ -257,13 +232,21 @@ function handleKey(view: EditorView, event: KeyboardEvent, options: Listening): 
       return search.move(-1)
     case 'ArrowLeft':
     case 'ArrowRight':
+      if (inFilters) return search.moveFilter(isRightToLeft(view) === (event.key === 'ArrowLeft') ? 1 : -1)
       return isRightToLeft(view) === (event.key === 'ArrowLeft') ? search.openShows() : search.closeShows()
     case 'Enter':
     case 'Tab':
+      if (inFilters) {
+        const { kind, name, value } = search.toggleFilter()!
+        if (value === null) options.onFilterInput({ kind, name })
+        return true
+      }
       // With options drawn the key is the picker's, even while they are for an earlier query.
       return insertChosen(view, options) || search.getState().active !== null
     case 'Escape':
-      stopAsking(view, '')
+      // Nor is it for a dialog around the editor.
+      event.stopPropagation()
+      if (!search.closeFilters()) stopAsking(view, '')
       return true
   }
   return false
@@ -340,7 +323,8 @@ function pickerView(view: EditorView, options: Listening) {
 
 /**
  * Asks for a reference where its kind's opening is typed, and puts it in: with Enter or Tab, with a click
- * through `onAsking`, or by typing the closing after an exact match. It needs the `Reference` node beside
+ * through `onAsking`, or by typing the closing after an exact match. A text its kind declares as typed
+ * becomes one as well, when the search has `typed`. It needs the `Reference` node beside
  * it, and does nothing without a `search`.
  */
 export const ReferencePicker = Extension.create<ReferencePickerOptions>({
@@ -349,15 +333,15 @@ export const ReferencePicker = Extension.create<ReferencePickerOptions>({
   priority: 1100,
 
   addOptions() {
-    return { search: null, onAsking: () => {}, onResolved: () => {} }
+    return { search: null, onAsking: () => {}, onResolved: () => {}, onFilterInput: () => {} }
   },
 
   addProseMirrorPlugins() {
     const { editor } = this
-    const { search, onAsking, onResolved } = this.options
+    const { search, onAsking, onResolved, onFilterInput } = this.options
     if (!search) return []
     if (!editor.schema.nodes.reference) throw new Error('ReferencePicker needs the Reference node among the extensions')
-    const options = { search, onAsking, onResolved }
+    const options = { search, onAsking, onResolved, onFilterInput }
     return [
       new Plugin<PickerState>({
         key: pickerKey,
@@ -365,6 +349,7 @@ export const ReferencePicker = Extension.create<ReferencePickerOptions>({
         view: (view) => pickerView(view, options),
         props: { handleKeyDown: (view, event) => handleKey(view, event, options) },
       }),
+      ...typedPlugin(search, onResolved, (state) => pickerKey.getState(state)!.asking),
     ]
   },
 })

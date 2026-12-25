@@ -7,6 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Typed texts that become a reference by themselves (`ORD-10`), as isik's kinds declare them: pass `typed` to
+  `createReferenceSearch`, and `ReferencePicker` converts them as they're typed or pasted.
+- Filters in the reference picker by keyboard: Alt+Down opens them. `createReferenceSearch` has `openFilters`,
+  `closeFilters`, `moveFilter` and `toggleFilter`, its state has `filters`, and `ReferencePicker` has `onFilterInput`.
+  `ReferenceFilter` has isik's `type`, `multiple` and `choices`.
+
+### Changed
+
+- Escape in an open reference picker no longer reaches what is around the editor, such as a dialog.
+
 ## [0.35.0] - 2026-12-25
 
 ### Added

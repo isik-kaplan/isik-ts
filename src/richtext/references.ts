@@ -33,10 +33,14 @@ export interface ReferenceShow {
   label: string
 }
 
-/** A filter a search may pass for a kind. The app draws its control. */
+/** A filter a search may pass for a kind. The app draws its control. An older isik sends only the name and label: a text filter. */
 export interface ReferenceFilter {
   name: string
   label: string
+  type?: 'choice' | 'boolean' | 'text'
+  /** It takes several values at once. */
+  multiple?: boolean
+  choices?: Array<{ value: string; label: string }> | null
 }
 
 /** A kind the writer may refer to, as the kinds endpoint gives it. */
@@ -46,6 +50,8 @@ export interface ReferenceKind {
   mentions: ReferenceMention[]
   shows: ReferenceShow[]
   filters: ReferenceFilter[]
+  /** Texts that become a reference of this kind once typed whole, as patterns for the `u` flag. */
+  typed?: Array<{ pattern: string }>
 }
 
 /** One search result. */
@@ -68,6 +74,16 @@ export interface ReferenceGroup {
 export interface ReferenceShown extends ReferenceShow {
   text: string
   href: string | null
+}
+
+/** What a typed text refers to. `show` is null for a kind that can't be put in a document. */
+export interface ReferenceTypedMatch {
+  /** The text as it was asked for. */
+  text: string
+  kind: string
+  id: string
+  show: string | null
+  shown: { text: string; href: string | null }
 }
 
 /** One item of the 400 a refused save answers on the field. Only `nothing_to_freeze` has `show`. */
@@ -116,6 +132,11 @@ export function referenceOptionId(kind: string, id: string, show?: string): stri
   return ['reference', kind, id, ...(show === undefined ? [] : [show])].map(encodeURIComponent).join(':')
 }
 
+/** A filter value's id for the DOM, as `aria-activedescendant` names it. */
+export function referenceFilterId({ kind, name, value }: Omit<ReferenceFilterItem, 'label'>): string {
+  return ['reference-filter', kind, name, ...(value === null ? [] : [value])].map(encodeURIComponent).join(':')
+}
+
 /** What the app's `search` is asked for. */
 export interface ReferenceSearchRequest {
   query: string
@@ -134,6 +155,12 @@ export interface ReferenceSearchOptions {
   search: (request: ReferenceSearchRequest) => Promise<{ groups: ReferenceGroup[] }>
   /** `GET references/<kind>/<id>/?field=`. */
   target: (kind: string, id: string) => Promise<{ shows: ReferenceShown[] }>
+  /** `POST references/typed/?field=`. Without it no typed text becomes a reference. */
+  typed?: (texts: string[], signal: AbortSignal) => Promise<{ matches: ReferenceTypedMatch[] }>
+  /** The most texts one `typed` request may hold: the project's `typed_limit`. 100 by default. */
+  typedLimit?: number
+  /** Filters isik sends no choices for that the app has an input for, by kind. Text filters need no naming. */
+  filterInputs?: Record<string, readonly string[]>
   /** Only these kinds of the field's. */
   only?: readonly string[]
   /** How a kind is typed here, by kind, in place of what the server declares. */
@@ -165,6 +192,22 @@ export interface ReferenceShowsState {
   active: number
 }
 
+/** One value of a filter, to turn on or off with the keys. */
+export interface ReferenceFilterItem {
+  kind: string
+  name: string
+  /** `'true'` or `'false'` for a boolean. Null for a filter the app has an input of its own for. */
+  value: string | null
+  /** Null where isik names none: a boolean's values, and a filter with an input. */
+  label: string | null
+}
+
+/** The open list of filters: every value of every filter of the kinds asked for, without those the app can't set. */
+export interface ReferenceFiltersState {
+  items: ReferenceFilterItem[]
+  active: number
+}
+
 export interface ReferenceSearchState {
   kinds: ReferenceKind[]
   kindsStatus: 'idle' | 'loading' | 'ready' | 'failed'
@@ -172,11 +215,12 @@ export interface ReferenceSearchState {
   query: string
   groups: ReferenceGroupState[]
   active: { kind: string; id: string } | null
-  /** `referenceOptionId` of the active option, or of the active way to show it. */
+  /** `referenceOptionId` of the active option or way to show it, or `referenceFilterId` while the filters are open. */
   activeId: string | null
   /** The writer moved to the active option with the arrows. */
   moved: boolean
   shows: ReferenceShowsState | null
+  filters: ReferenceFiltersState | null
 }
 
 /** A result with its kind. */
@@ -198,7 +242,17 @@ export interface ReferenceSearch {
   loadMore: (kind: string) => void
   /** Fetches again what failed: the first page or the next one. */
   retry: (kind: string) => void
-  /** Moves through the options, or the open shows, round at either end. False with none to move through. */
+  /** Opens the filters. False when the kinds asked for have none. */
+  openFilters: () => boolean
+  closeFilters: () => boolean
+  /** Moves to the previous or next filter in the open list, round at either end. */
+  moveFilter: (step: 1 | -1) => boolean
+  /**
+   * Turns a filter's value on or off, by default the active one, and gives its item. One without a value
+   * changes nothing: the app's input for it takes over. Null when there's no such filter.
+   */
+  toggleFilter: (target?: Omit<ReferenceFilterItem, 'label'>) => Omit<ReferenceFilterItem, 'label'> | null
+  /** Moves through the options, the open shows or the open filters, round at either end. False with none to move through. */
   move: (step: 1 | -1) => boolean
   /** Makes an option active, as a pointer over it does; with `show`, that one of the open shows. */
   activate: (target: { kind: string; id: string; show?: string }) => void
@@ -214,7 +268,12 @@ export interface ReferenceSearch {
   resolve: (target: ReferenceTarget) => Promise<ReferenceShown | null>
   /** Every result loaded for the current query once it has answered, or null when it failed. */
   answer: () => Promise<ReferenceChoice[] | null>
+  /** What typed texts refer to, without those that can't be put in here or whose request failed. */
+  findTyped: ((texts: string[], signal: AbortSignal) => Promise<TypedReference[]>) | null
 }
+
+/** A match that can be put in a document. */
+export type TypedReference = ReferenceTypedMatch & { show: string }
 
 interface Run {
   abort: AbortController
@@ -226,11 +285,11 @@ interface Run {
 // A throw counts as a failed answer.
 const attempt = <T>(call: () => Promise<T>) => new Promise<T>((resolve) => resolve(call()))
 
-const CLOSED = { open: false, query: '', groups: [], active: null, moved: false, shows: null }
+const CLOSED = { open: false, query: '', groups: [], active: null, moved: false, shows: null, filters: null }
 
 /** The search behind a picker: one for each editor. Nothing is fetched before `load` or `open`. */
 export function createReferenceSearch(options: ReferenceSearchOptions): ReferenceSearch {
-  const { debounce = 200, minLength = 0 } = options
+  const { debounce = 200, minLength = 0, typedLimit = 100 } = options
   let state: ReferenceSearchState = { kinds: [], kindsStatus: 'idle', activeId: null, ...CLOSED }
   const listeners = new Set<() => void>()
   // The run each kind waits for. An answer from any other is late, and dropped.
@@ -241,8 +300,10 @@ export function createReferenceSearch(options: ReferenceSearchOptions): Referenc
 
   const set = (patch: Partial<ReferenceSearchState>) => {
     const next = { ...state, ...patch }
-    const { active, shows } = next
-    next.activeId = active && referenceOptionId(active.kind, active.id, shows?.items[shows.active].key)
+    const { active, shows, filters } = next
+    next.activeId = filters
+      ? referenceFilterId(filters.items[filters.active])
+      : active && referenceOptionId(active.kind, active.id, shows?.items[shows.active].key)
     state = next
     listeners.forEach((listener) => listener())
   }
@@ -250,6 +311,12 @@ export function createReferenceSearch(options: ReferenceSearchOptions): Referenc
   const group = (kind: string) => state.groups.find((each) => each.kind === kind)
   const withGroups = (kinds: readonly string[], patch: (each: ReferenceGroupState) => Partial<ReferenceGroupState>) =>
     state.groups.map((each) => (kinds.includes(each.kind) ? { ...each, ...patch(each) } : each))
+  const filterItems = ({ kind, filters }: ReferenceGroupState): ReferenceFilterItem[] =>
+    filters.flatMap(({ name, type = 'text', choices }) => {
+      const hasInput = type === 'text' || options.filterInputs?.[kind]?.includes(name)
+      const values = type === 'boolean' ? ['true', 'false'].map((value) => ({ value, label: null })) : choices
+      return (values ?? (hasInput ? [{ value: null, label: null }] : [])).map((each) => ({ kind, name, ...each }))
+    })
   const choices = (groups = state.groups) =>
     groups.flatMap(({ kind, results }) => results.map((result) => ({ ...result, kind })))
   const isAt = (at: { kind: string; id: string } | null) => (each: { kind: string; id: string }) =>
@@ -336,7 +403,7 @@ export function createReferenceSearch(options: ReferenceSearchOptions): Referenc
       stale: true,
       error: undefined,
     }))
-    set({ open: true, query, groups, shows: null, moved: false, ...(short ? { active: null } : {}) })
+    set({ open: true, query, groups, shows: null, filters: null, moved: false, ...(short ? { active: null } : {}) })
     if (short) return
     if (later) timer = setTimeout(fetchFirst, debounce)
     else fetchFirst()
@@ -413,8 +480,49 @@ export function createReferenceSearch(options: ReferenceSearchOptions): Referenc
       if (at?.status === 'failed') fetchPage([kind], at.stale ? null : at.next)
     },
 
+    openFilters() {
+      const items = state.groups.flatMap(filterItems)
+      if (items.length > 0 && !state.filters) set({ shows: null, filters: { items, active: 0 } })
+      return items.length > 0
+    },
+
+    closeFilters() {
+      if (!state.filters) return false
+      set({ filters: null })
+      return true
+    },
+
+    moveFilter(step) {
+      if (!state.filters) return false
+      const { items, active } = state.filters
+      const starts = items.flatMap(({ kind, name }, at) =>
+        items[at - 1]?.kind === kind && items[at - 1].name === name ? [] : [at]
+      )
+      const now = starts.filter((at) => at <= active).length - 1
+      set({ filters: { items, active: starts[(now + step + starts.length) % starts.length] } })
+      return true
+    },
+
+    toggleFilter(target) {
+      const item = target ?? state.filters?.items[state.filters.active]
+      if (!item) return null
+      const { kind, name, value } = item
+      const filter = group(kind)?.filters.find((each) => each.name === name)
+      if (!filter) return null
+      if (value === null) return item
+      const on = group(kind)!.values[name] ?? []
+      const others = filter.multiple ? on.filter((each) => each !== value) : []
+      search.setFilter(kind, name, on.includes(value) ? others : [...others, value])
+      return item
+    },
+
     move(step) {
-      const { shows } = state
+      const { shows, filters } = state
+      if (filters) {
+        const { length } = filters.items
+        set({ filters: { ...filters, active: (filters.active + step + length) % length } })
+        return true
+      }
       if (shows) {
         const { length } = shows.items
         set({ shows: { ...shows, active: (shows.active + step + length) % length } })
@@ -443,7 +551,7 @@ export function createReferenceSearch(options: ReferenceSearchOptions): Referenc
       const declared = group(active.kind)!.shows
       if (declared.length < 2) return false
       const items = declared.map((show) => ({ ...show, text: null, href: null }))
-      set({ shows: { ...active, status: 'loading', items, active: 0 } })
+      set({ filters: null, shows: { ...active, status: 'loading', items, active: 0 } })
       const promise = attempt(() => options.target(active.kind, active.id))
       const mine = (showing = { ...active, promise })
       const isMine = () => showing === mine && isAt(state.shows)(active)
@@ -509,6 +617,24 @@ export function createReferenceSearch(options: ReferenceSearchOptions): Referenc
         ),
       ]
     },
+
+    findTyped:
+      options.typed === undefined
+        ? null
+        : async (texts, signal) => {
+            const parts = Array.from({ length: Math.ceil(texts.length / typedLimit) }, (_, at) =>
+              texts.slice(at * typedLimit, (at + 1) * typedLimit)
+            )
+            const fits = (match: ReferenceTypedMatch): match is TypedReference =>
+              match.show !== null && state.kinds.some(({ kind }) => kind === match.kind)
+            const answers = parts.map((part) =>
+              attempt(() => options.typed!(part, signal)).then(
+                ({ matches }) => matches.filter(fits),
+                () => []
+              )
+            )
+            return (await Promise.all(answers)).flat()
+          },
   }
   return search
 }
