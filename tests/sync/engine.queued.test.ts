@@ -281,6 +281,13 @@ describe('a queued edit refused', () => {
     expect(await engine.pendingCounts()).toEqual({ pending: 0, sending: 0, conflicts: 0, dead: 0 })
   })
 
+  it('is not done when the server has only some of its values', async () => {
+    const { engine, entries } = await open([refused(changed({ name: 'Anna', phone: '9' }))])
+    await engine.queueUpdate('users', 'u1', { name: 'Anna', phone: '2' }, on)
+    await engine.sync()
+    expect(await entries()).toMatchObject([{ state: 'conflict', conflict: { current: { name: 'Anna', phone: '9' } } }])
+  })
+
   it("is a conflict when somebody did, holding only the server's values of its fields", async () => {
     const { engine, sent, entries, answers } = await open([refused(changed({ name: 'Theirs', phone: '9' }, '"7"'))])
     await engine.queueUpdate('users', 'u1', { name: 'Anna' }, on)
@@ -295,6 +302,17 @@ describe('a queued edit refused', () => {
     await engine.sync()
     expect(sent[1]).toMatchObject({ match: '"7"', body: { name: 'Anna' } })
     expect(await entries()).toEqual([])
+  })
+
+  it('leaves a synced write to the version its row has, when kept', async () => {
+    const { engine, server, entries } = await open()
+    await engine.create('tasks', task(id(1)))
+    await engine.sync()
+    server.update('tasks', id(1), { title: 'theirs' })
+    await engine.update('tasks', id(1), { title: 'mine' })
+    await engine.sync()
+    await engine.keepMine((await entries())[0].seq)
+    expect('etag' in (await entries())[0]).toBe(false)
   })
 
   it('gives way to theirs', async () => {

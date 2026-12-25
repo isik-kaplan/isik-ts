@@ -77,15 +77,15 @@ function sameItems(a: unknown[], b: unknown[]): boolean {
   return deepEqual(sorted(a), sorted(b))
 }
 
-const sameValue = (field: string, a: unknown, b: unknown, unordered: readonly string[]) =>
-  unordered.includes(field) && Array.isArray(a) && Array.isArray(b) ? sameItems(a, b) : deepEqual(a, b)
+const sameValue = (field: string, a: unknown, b: unknown, unordered?: readonly string[]) =>
+  unordered?.includes(field) && Array.isArray(a) && Array.isArray(b) ? sameItems(a, b) : deepEqual(a, b)
 
 /**
  * Whether an update the server refused with 412 can go again against the new version on its own:
  * yes when nobody touched the fields it changes - each is still what it was when the entry changed it.
  * The lists in `unordered` fields are compared without their order.
  */
-export function rebasable(entry: Entry, current: Row, unordered: readonly string[] = []): boolean {
+export function rebasable(entry: Entry, current: Row, unordered?: readonly string[]): boolean {
   return (
     entry.method === 'PATCH' &&
     Object.keys(entry.body ?? {}).every((field) => sameValue(field, current[field], entry.base[field], unordered))
@@ -183,7 +183,7 @@ const mustReauthenticate = (errors: unknown) =>
   (errors as { code?: unknown } | null | undefined)?.code === 'reauthentication_required'
 
 /** What a 412 means for a queued edit, whose row is not kept here: only the answer says what it holds now. */
-function queuedConflict(entry: Entry, { current, etag }: PushResult, unordered: readonly string[]): Outcome {
+function queuedConflict(entry: Entry, { current, etag }: PushResult, unordered?: readonly string[]): Outcome {
   // The user may no longer read the row.
   if (current === null) return 'conflict'
   // Without a version to send it against, it would be refused for ever.
@@ -201,7 +201,7 @@ export function outcomeOf(entry: Entry, result: PushResult, queued?: { unordered
   // Deleting what is already gone has done what it set out to.
   if (entry.method === 'DELETE' && (status === 404 || status === 410)) return 'done'
   // A 412 without the current row breaks the protocol; nothing can be rebased on or shown against it.
-  if (status === 412 && queued) return queuedConflict(entry, result, queued.unordered ?? [])
+  if (status === 412 && queued) return queuedConflict(entry, result, queued.unordered)
   if (status === 412 && !result.current) return 'dead'
   if (status === 412) return rebasable(entry, result.current as Row) ? 'rebase' : 'conflict'
   if (status === 401) return mustReauthenticate(result.errors) ? 'dead' : 'pause'

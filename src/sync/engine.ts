@@ -871,6 +871,7 @@ export async function openSyncEngine<
         const waiting = queue.filter((other) => other.id !== id && referencesOf(other.body).has(id))
         if (waiting.length > 0) throw new DependentWritesError(waiting.map((other) => other.seq))
       }
+      await dropEntry(tx, entry, touched)
       for (const later of queue.filter((other) => isSameRow(other) && other.seq > seq)) {
         // Without its create there is no row to change. Otherwise it was made on this write's values.
         if (entry.method === 'POST') await dropEntry(tx, later, touched)
@@ -879,7 +880,6 @@ export async function openSyncEngine<
           await putEntry(tx, { ...later, base: Object.fromEntries(base) }, touched)
         }
       }
-      await dropEntry(tx, entry, touched)
       await saveRow(tx, model, id, await serverOf(tx, model, id), touched)
       return true
     })
