@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-25
+
 ### Added
 
 - References in rich text, as isik's RichTextField stores them: `@isikk/core/richtext/tiptap` has the
