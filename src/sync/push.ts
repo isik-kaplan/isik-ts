@@ -10,7 +10,7 @@ export interface PushContext {
   syncUrl(path: string): string
   /** The protocol version header, to send with a request to a sync route. */
   protocolHeaders: Record<string, string>
-  resources: ReadonlyMap<string, XSync>
+  resources: ReadonlyMap<string, Pick<XSync, 'path' | 'primary_key'> & Partial<XSync>>
 }
 
 /**
@@ -97,7 +97,7 @@ async function pushEach(entries: PushEntry[], context: PushContext, conflictOf: 
       if (payload !== undefined) result.data = payload as Row
     } else if (response.status === 412) {
       const conflict = conflictOf(payload, response)
-      if (conflict.current !== undefined) result.current = conflict.current as Row
+      if (conflict.current !== undefined) result.current = conflict.current as Row | null
       if (conflict.etag !== null) result.etag = conflict.etag
     } else {
       result.errors = payload

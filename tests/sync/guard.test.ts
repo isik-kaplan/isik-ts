@@ -40,6 +40,7 @@ describe('@isikk/core/sync', () => {
       [
         'AFTER_PREFIX',
         'AmbiguousMatchError',
+        'DependentWritesError',
         'OfflineModeError',
         'PROTOCOL_HEADER',
         'PROTOCOL_VERSION',

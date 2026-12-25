@@ -260,3 +260,32 @@ describe('outcomeOf', () => {
     expect(outcomeOf(update, result(412))).toBe('dead')
   })
 })
+
+describe('outcomeOf, of a queued edit and a synced one', () => {
+  const edit = entry({ body: { list: ['a', 'c'] }, base: { list: ['a', 'b'] } })
+  const at = (list: unknown, queued?: { unordered?: string[] }, etag: string | undefined = '"2"') =>
+    outcomeOf(edit, { key: 'k', status: 412, etag, current: { list } }, queued)
+
+  it('compares a list without its order only where told to, by what it holds', () => {
+    const unordered = ['list']
+    expect(at(['b', 'a'], { unordered })).toBe('rebase')
+    expect(at(['c', 'a'], { unordered })).toBe('done')
+    expect(at(['b', 'a'], {})).toBe('conflict')
+    expect(at(['a', 'a'], { unordered })).toBe('conflict')
+    expect(at(['a', 'b', 'b'], { unordered })).toBe('conflict')
+    expect(at('ab', { unordered })).toBe('conflict')
+    expect(at(null, { unordered })).toBe('conflict')
+    expect(rebasable({ ...edit, base: { list: null } }, { list: ['a'] }, unordered)).toBe(false)
+  })
+
+  it('leaves a synced write whose row cannot be read as a dead letter, not a conflict', () => {
+    expect(outcomeOf(edit, { key: 'k', status: 412, etag: '"2"', current: null })).toBe('dead')
+    expect(at(['a', 'c'])).toBe('conflict')
+  })
+
+  it('takes only that code for a refusal to confirm who the user is', () => {
+    const of = (errors: unknown) => outcomeOf(edit, { key: 'k', status: 401, errors })
+    expect(of({ code: 'reauthentication_required' })).toBe('dead')
+    for (const errors of [undefined, null, 'x', {}, { code: 'other' }]) expect(of(errors)).toBe('pause')
+  })
+})

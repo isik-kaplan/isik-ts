@@ -3,10 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
+import { memoryEngine } from '../../src/sync/memoryEngine'
 import {
   EngineNotOpenError,
   useLiveQuery,
   usePendingWrites,
+  useQueuedWrite,
   useSyncProgress,
   useSyncStatus,
   useSyncedWrite,
@@ -134,6 +136,40 @@ describe('useSyncedWrite', () => {
   })
 })
 
+describe('useQueuedWrite', () => {
+  const users = { users: { path: '/v0/users/' } }
+  const row = { id: 'u1', name: 'Ann' }
+
+  it("is the engine's queued edits, the same across renders, typed as the engine", async () => {
+    const engine = await memoryEngine<Record<never, never>, { users: typeof row }>({ queued: users })
+    const { result, rerender } = renderHook(() => useQueuedWrite(engine))
+    const first = result.current
+    rerender()
+    expect(result.current).toBe(first)
+    await act(() => result.current.queueUpdate('users', 'u1', { name: 'Anna' }, { row, etag: '"1"' }))
+    const shown = await result.current.withQueued('users', row)
+    expectTypeOf(shown).toEqualTypeOf<typeof row>()
+    expect(shown).toEqual({ id: 'u1', name: 'Anna' })
+    const pending = renderHook(() => usePendingWrites(engine))
+    await waitFor(() =>
+      expect(pending.result.current).toMatchObject({ counts: { pending: 1 }, entries: [{ id: 'u1' }] })
+    )
+  })
+
+  it('rejects until it opens, and takes the engine once it has', async () => {
+    const engine = await memoryEngine({ queued: users })
+    const { result, rerender } = renderHook(({ current }) => useQueuedWrite(current), {
+      initialProps: { current: null as typeof engine | null },
+    })
+    await expect(
+      result.current.queueUpdate('users' as never, 'u1', {} as never, { row, etag: '' })
+    ).rejects.toBeInstanceOf(EngineNotOpenError)
+    await expect(result.current.withQueued('users' as never, row as never)).rejects.toBeInstanceOf(EngineNotOpenError)
+    rerender({ current: engine })
+    expect(await result.current.withQueued('users' as never, row as never)).toEqual(row)
+  })
+})
+
 describe('an engine still opening', () => {
   it("keeps a typed engine's types", async () => {
     const engine = await engineFor()
@@ -195,6 +231,7 @@ describe('an engine still opening', () => {
     for (const action of [
       () => result.current.takeTheirs(1),
       () => result.current.keepMine(1),
+      () => result.current.discardPending(1),
       () => result.current.retryDead(1),
       () => result.current.discardDead(1),
       () => result.current.exportDead(),
@@ -203,6 +240,9 @@ describe('an engine still opening', () => {
     }
     rerender({ current: engine })
     await waitFor(() => expect(result.current).toMatchObject({ loading: false, counts: { pending: 1 } }))
+    expect(await act(() => result.current.discardPending(99))).toBe(false)
+    expect(await act(() => result.current.discardPending(1))).toBe(true)
+    await waitFor(() => expect(result.current.counts.pending).toBe(0))
     rerender({ current: null })
     await waitFor(() =>
       expect(result.current).toMatchObject({ loading: true, entries: [], counts: { pending: 0, dead: 0 } })

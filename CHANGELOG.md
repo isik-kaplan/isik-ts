@@ -14,9 +14,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Filters in the reference picker by keyboard: Alt+Down opens them. `createReferenceSearch` has `openFilters`,
   `closeFilters`, `moveFilter` and `toggleFilter`, its state has `filters`, and `ReferencePicker` has `onFilterInput`.
   `ReferenceFilter` has isik's `type`, `multiple` and `choices`.
+- `@isikk/core/sync`: edits of rows that aren't synced can wait in the queue too. Name their models in `queued`, then use
+  `queueUpdate` and `withQueued`, or `useQueuedWrite` in React.
+- `@isikk/core/sync`: `discardPending` cancels a write that is still waiting, also from `usePendingWrites`.
 
 ### Changed
 
+- `@isikk/core/sync`: a write refused with the code `reauthentication_required` is a dead letter to send again. A 401 with
+  it paused the whole queue before.
+- `PushResult.current` can be `null`, for a row the user may no longer read, and a push strategy's `context.resources` is
+  only sure to have `path` and `primary_key`.
 - Escape in an open reference picker no longer reaches what is around the editor, such as a dialog.
 
 ## [0.35.0] - 2026-12-25

@@ -7,7 +7,7 @@ import { materialize, outcomeOf, referencesOf, rowKeyOf, selectBatch } from './o
 import type { Capabilities, Change, ChangesPage, PushEntry, PushResult, PushTooLarge, Row, XSync } from './protocol'
 import { PROTOCOL_VERSION, resourcesOf, scopeOf } from './protocol'
 import type { PushStrategy } from './push'
-import { batchPush } from './push'
+import { batchPush, restPush } from './push'
 import type { IndexValues, Store, StoreAdapter, StoreTx, TableDef } from './store'
 import { createMutex } from './store'
 import { uuid7 } from './uuid'
@@ -73,6 +73,16 @@ export class RowNotFoundError extends Error {
   constructor(model: string, id: string) {
     super(`sync: there is no ${model} ${id} to change`)
     this.name = 'RowNotFoundError'
+  }
+}
+
+/** `discardPending` of a create that other rows' waiting writes name: `seqs` are those. */
+export class DependentWritesError extends Error {
+  readonly seqs: number[]
+  constructor(seqs: number[]) {
+    super(`sync: other queued writes need this row (${seqs.join(', ')}) - cancel them first`)
+    this.name = 'DependentWritesError'
+    this.seqs = seqs
   }
 }
 
@@ -179,6 +189,26 @@ export interface SyncEvent {
   outbox: boolean
 }
 
+/** A model whose rows are not kept here, and whose edits may still be queued: see `queueUpdate`. */
+export interface QueuedModel {
+  /** Its REST collection, such as `/v0/users/`: an edit is a PATCH of `<path><id>/`. */
+  path: string
+  /** Default `'id'`. */
+  primary_key?: string
+  /** Fields holding a list the server gives in any order, to compare without it. */
+  unordered?: readonly string[]
+}
+
+/** What a queued edit was made on. */
+export interface QueuedOn {
+  /** The row as the app loaded it. Only the values the edit changes are kept from it. */
+  row: Row
+  /** The row's etag, as loaded. */
+  etag: string
+  /** What to call the edit in the list of unsent writes. It is stored on the device, as the values are. */
+  label?: string
+}
+
 export interface SyncEngineOptions {
   adapter: StoreAdapter
   /** Whose rows these are. Each user has a database of their own. */
@@ -186,6 +216,8 @@ export interface SyncEngineOptions {
   /** The OpenAPI document whose `x-sync` extensions name the resources. Or `resources`. */
   document?: unknown
   resources?: readonly XSync[]
+  /** The models that take queued edits without being synced, by name. No other is taken. */
+  queued?: Readonly<Record<string, QueuedModel>>
   /**
    * The API's origin: each resource's path from the schema - `/v0/tasks/` - is resolved against it,
    * and so is `syncPath`. A prefix the schema's paths already carry does not belong here.
@@ -307,17 +339,27 @@ function boundsOf(query: LocalQuery) {
 
 // ------------------------------------------------------------------------------------------ the engine
 
-export type SyncEngine<T extends Record<string, Row> = Record<string, Row>> = Awaited<
-  ReturnType<typeof openSyncEngine<T>>
->
+export type SyncEngine<
+  T extends Record<string, Row> = Record<string, Row>,
+  Q extends Record<string, Row> = Record<never, never>,
+> = Awaited<ReturnType<typeof openSyncEngine<T, Q>>>
 
 /**
  * Opens the user's local database and returns the engine over it. Nothing syncs until `start()`.
  */
-export async function openSyncEngine<T extends Record<string, Row> = Record<string, Row>>(options: SyncEngineOptions) {
+export async function openSyncEngine<
+  T extends Record<string, Row> = Record<string, Row>,
+  Q extends Record<string, Row> = Record<never, never>,
+>(options: SyncEngineOptions) {
   const resources = new Map<string, XSync>(
     options.resources !== undefined ? options.resources.map((r) => [r.model, r]) : resourcesOf(options.document)
   )
+  const queuedModels = new Map(
+    Object.entries(options.queued ?? {}).map(([name, model]) => [name, { primary_key: 'id', ...model }])
+  )
+  for (const name of queuedModels.keys()) {
+    if (resources.has(name)) throw new Error(`sync: ${name} is synced, and so it can't be among the queued models`)
+  }
   const now = options.now ?? (() => Date.now())
   // Fail at once rather than at the first write, which is where a missing polyfill would otherwise show.
   if ((options.generateId === undefined || options.generateKey === undefined) && !hasRandomValues()) {
@@ -479,7 +521,11 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
    */
   async function saveRow(tx: StoreTx, model: string, id: string, server: ServerCopy | null, touched: SyncEvent) {
     const resource = resources.get(model)
-    if (resource === undefined) return null
+    if (resource === undefined) {
+      // A queued edit's model: whoever shows its rows hears that one changed.
+      touched.models.push(model)
+      return null
+    }
     const entries = await entriesOf(tx, model, id)
     const local = materialize(server, entries)
     touched.models.push(model)
@@ -715,6 +761,47 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
     afterWrite()
   }
 
+  // ---------------------------------------------------------------- queued edits of rows not kept here
+
+  function queuedModelOf(name: string) {
+    const model = queuedModels.get(name)
+    if (model === undefined) throw new Error(`sync: ${name} is not among the queued models`)
+    return model
+  }
+
+  /**
+   * Queues an edit of a row this device does not keep, for a model named in `queued`. It goes out as a
+   * PATCH on the version it was made on, and waits, conflicts and dies as a synced write does. A second
+   * edit of the row folds into one still waiting.
+   */
+  async function queueUpdate<M extends keyof Q & string>(name: M, id: string, patch: Partial<Q[M]>, on: QueuedOn) {
+    const { primary_key: primaryKey } = queuedModelOf(name)
+    if (!on.etag) throw new Error(`sync: a queued edit of ${name} needs the etag of the row it was made on`)
+    const { [primaryKey]: _, ...changes } = patch as Row
+    const label = on.label === undefined ? {} : { label: on.label }
+    await write(async (tx, touched) => {
+      const entries = await entriesOf(tx, name, id)
+      const shown = materialize({ etag: on.etag, data: on.row }, entries) as Row
+      const tail = foldable(entries)
+      const base = Object.fromEntries(Object.keys(changes).map((field) => [field, shown[field]]))
+      if (tail === undefined) {
+        await enqueue(tx, touched, { model: name, id, method: 'PATCH', body: changes, base, etag: on.etag, ...label })
+      } else {
+        const folded = { ...tail, ...label, body: { ...tail.body, ...changes }, base: { ...base, ...tail.base } }
+        await putEntry(tx, folded, touched)
+      }
+      touched.models.push(name)
+    })
+    afterWrite()
+  }
+
+  /** A row the app loaded, with the edits still queued for it on top. */
+  async function withQueued<M extends keyof Q & string>(name: M, row: Q[M]): Promise<Q[M]> {
+    const { primary_key: primaryKey } = queuedModelOf(name)
+    const entries = await read((tx) => entriesOf(tx, name, String(row[primaryKey])))
+    return materialize({ etag: '', data: row }, entries) as Q[M]
+  }
+
   // ---------------------------------------------------------------- the outbox, read and resolved
 
   async function pendingCounts(): Promise<PendingCounts> {
@@ -735,7 +822,7 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
     )
   }
 
-  async function pendingFor(model: keyof T & string, id: string): Promise<Entry[]> {
+  async function pendingFor(model: (keyof T | keyof Q) & string, id: string): Promise<Entry[]> {
     return read((tx) => entriesOf(tx, model, id))
   }
 
@@ -758,13 +845,44 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
   async function keepMine(seq: number): Promise<void> {
     await write(async (tx, touched) => {
       const entry = await conflictOf(tx, seq)
-      const current = (entry.conflict as NonNullable<Entry['conflict']>).current
-      for (const field of Object.keys(entry.base)) entry.base[field] = current[field]
+      const { current, etag, hidden } = entry.conflict as NonNullable<Entry['conflict']>
+      if (!hidden) for (const field of Object.keys(entry.base)) entry.base[field] = current[field]
+      if (entry.etag !== undefined) entry.etag = etag
       delete entry.conflict
       await putEntry(tx, { ...entry, state: 'pending', key: generateKey() }, touched)
       await saveRow(tx, entry.model, entry.id, await serverOf(tx, entry.model, entry.id), touched)
     })
     scheduleSync(0)
+  }
+
+  /**
+   * Cancels a write that is still waiting: its row goes back to the server's copy and whatever else is
+   * queued for it. False, changing nothing, when it no longer waits: it is being sent, was sent, or is in
+   * conflict. A create that other rows' writes name is a `DependentWritesError`; cancel those first.
+   */
+  async function discardPending(seq: number): Promise<boolean> {
+    return write(async (tx, touched) => {
+      const entry = await tx.get<Entry>(OUTBOX, seqKey(seq))
+      if (entry?.state !== 'pending') return false
+      const { model, id } = entry
+      const queue = (await tx.range<Entry>(OUTBOX)).map((r) => r.value)
+      const isSameRow = (other: Entry) => other.model === model && other.id === id
+      if (entry.method === 'POST') {
+        const waiting = queue.filter((other) => other.id !== id && referencesOf(other.body).has(id))
+        if (waiting.length > 0) throw new DependentWritesError(waiting.map((other) => other.seq))
+      }
+      for (const later of queue.filter((other) => isSameRow(other) && other.seq > seq)) {
+        // Without its create there is no row to change. Otherwise it was made on this write's values.
+        if (entry.method === 'POST') await dropEntry(tx, later, touched)
+        else {
+          const base = Object.keys(later.base).map((field) => [field, { ...later.base, ...entry.base }[field]])
+          await putEntry(tx, { ...later, base: Object.fromEntries(base) }, touched)
+        }
+      }
+      await dropEntry(tx, entry, touched)
+      await saveRow(tx, model, id, await serverOf(tx, model, id), touched)
+      return true
+    })
   }
 
   async function deadLetters(page: PageQuery = {}): Promise<DeadLetter[]> {
@@ -1031,7 +1149,7 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
       const { maxEntries, maxBytes } = await limits()
       // Reading the capabilities was a request of its own, which going offline may have waited out.
       guard(run)
-      const { selected, left } = await write(async (tx, touched) => {
+      const { selected, left, viaRest } = await write(async (tx, touched) => {
         const entries = (await tx.range<Entry>(OUTBOX)).map((r) => r.value)
         const deadCreates = new Set(
           (await tx.range<DeadLetter>(DEAD))
@@ -1042,14 +1160,23 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
         const servers = new Map<string, ServerCopy | null>()
         for (const entry of entries)
           servers.set(rowKeyOf(entry.model, entry.id), await serverOf(tx, entry.model, entry.id))
-        const bounds = { maxEntries, maxBytes, through: run.through }
-        const { batch, tooLarge } = selectBatch(entries, bounds, deadCreates, (entry): PushEntry => {
+        const wireOf = (entry: Entry): PushEntry => {
           const wire: PushEntry = { key: entry.key, method: entry.method, model: entry.model, id: entry.id }
           if (entry.body !== undefined) wire.body = entry.body
-          const etag = servers.get(rowKeyOf(entry.model, entry.id))?.etag
+          const etag = entry.etag ?? servers.get(rowKeyOf(entry.model, entry.id))?.etag
           if (entry.method !== 'POST' && etag !== undefined) wire.if_match = etag
           return wire
-        })
+        }
+        const select = (viaRest: boolean) => {
+          const only = (entry: Entry) => queuedModels.has(entry.model) === viaRest
+          // The server's limit on bytes is its push route's.
+          const bounds = { maxEntries, maxBytes: viaRest ? Infinity : maxBytes, through: run.through, only }
+          return selectBatch(entries, bounds, deadCreates, wireOf)
+        }
+        // The push route knows only the synced models, so queued edits go by themselves, after.
+        const { batch: synced, tooLarge } = select(false)
+        const viaRest = synced.length === 0
+        const batch = viaRest ? select(true).batch : synced
         for (const entry of tooLarge) {
           await bury(tx, entry, 'too_large', 413, null, touched)
           await saveRow(
@@ -1062,21 +1189,21 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
         }
         for (const { entry } of batch) await putEntry(tx, { ...entry, state: 'sending' }, touched)
         const eligible = entries.filter((e) => e.state !== 'conflict' && e.seq <= run.through)
-        return { selected: batch, left: eligible.length - tooLarge.length }
+        return { selected: batch, left: eligible.length - tooLarge.length, viaRest }
       })
       if (moved || selected.length > 0) report({ phase: 'push', sent: run.sent, total: run.sent + left })
       if (selected.length === 0) return
 
       let response
       try {
-        response = await strategy(
+        response = await (viaRest ? restPush : strategy)(
           selected.map((s) => s.wire),
           {
             fetch: (input, init) => baseFetch(input, init),
             url,
             syncUrl,
             protocolHeaders: protocolHeaders(),
-            resources,
+            resources: viaRest ? queuedModels : resources,
           }
         )
         setStatus({ online: true })
@@ -1118,6 +1245,12 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
     })
   }
 
+  /** A queued edit's conflict: the server's values of the fields it changes, and no more of the row. */
+  function queuedConflictOf(entry: Entry, { current, etag = entry.etag! }: PushResult): Entry['conflict'] {
+    if (!current) return { current: {}, etag, hidden: true }
+    return { current: Object.fromEntries(Object.keys(entry.body!).map((field) => [field, current[field]])), etag }
+  }
+
   /** Applies each result to its entry; an entry with none goes back to the queue under its old key. */
   async function settle(sent: Entry[], results: PushResult[]) {
     const byKey = new Map(results.map((result) => [result.key, result]))
@@ -1138,7 +1271,8 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
           retry = true
           continue
         }
-        let outcome = outcomeOf(entry, result)
+        const queued = queuedModels.get(entry.model)
+        let outcome = outcomeOf(entry, result, queued)
         const waitedOnFailure = [...referencesOf(entry.body)].some((id) => id !== entry.id && failedCreates.has(id))
         // Stryker disable next-line StringLiteral: the switch's default branch is the retry branch
         if (outcome !== 'done' && waitedOnFailure) outcome = 'retry'
@@ -1151,10 +1285,15 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
             if (entry.method === 'DELETE') next = null
             else if (result.data !== undefined) next = { etag: result.etag ?? '', data: result.data }
             await saveRow(tx, entry.model, entry.id, next, touched)
+            if (queued && result.etag !== undefined) {
+              // An edit made while this one was out is on top of the version this one made.
+              for (const later of await entriesOf(tx, entry.model, entry.id))
+                await putEntry(tx, { ...later, etag: result.etag }, touched)
+            }
             continue
           }
           case 'rebase':
-            await putEntry(tx, again(), touched)
+            await putEntry(tx, queued ? { ...again(), etag: result.etag } : again(), touched)
             await saveRow(
               tx,
               entry.model,
@@ -1169,7 +1308,9 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
               {
                 ...entry,
                 state: 'conflict',
-                conflict: { current: result.current as Row, etag: result.etag as string },
+                conflict: queued
+                  ? queuedConflictOf(entry, result)
+                  : { current: result.current as Row, etag: result.etag as string },
               },
               touched
             )
@@ -1420,11 +1561,14 @@ export async function openSyncEngine<T extends Record<string, Row> = Record<stri
     update,
     upsert,
     remove,
+    queueUpdate,
+    withQueued,
     pendingCounts,
     pendingEntries,
     pendingFor,
     takeTheirs,
     keepMine,
+    discardPending,
     deadLetters,
     exportDead,
     retryDead,

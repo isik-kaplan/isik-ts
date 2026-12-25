@@ -60,7 +60,8 @@ export interface PushResult {
   status: number
   etag?: string
   data?: Row
-  current?: Row
+  /** With a 412, the server's row; `null` when the user may not read it. */
+  current?: Row | null
   errors?: unknown
 }
 

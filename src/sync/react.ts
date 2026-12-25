@@ -15,6 +15,7 @@ import type { DeadLetter, Entry } from './outbox'
 type Watched = Pick<SyncEngine, 'subscribe'>
 type Writes = Pick<SyncEngine, 'create' | 'update' | 'remove' | 'upsert'>
 type Writing = { [K in keyof Writes]: unknown }
+type Queueing = { [K in 'queueUpdate' | 'withQueued']: unknown }
 type Queue = Pick<
   SyncEngine,
   | 'subscribe'
@@ -23,6 +24,7 @@ type Queue = Pick<
   | 'deadLetters'
   | 'takeTheirs'
   | 'keepMine'
+  | 'discardPending'
   | 'retryDead'
   | 'discardDead'
   | 'exportDead'
@@ -126,6 +128,23 @@ export function useSyncedWrite<E extends Writing>(engine: E | null): SyncedWrite
   )
 }
 
+/** What `useQueuedWrite` gives: the engine's edits of rows it does not keep, typed as the engine types them. */
+export type QueuedWrites<E extends Queueing> = Pick<E, keyof Queueing>
+
+/**
+ * `queueUpdate` and `withQueued`, stable across renders. While `engine` is `null`, each rejects with
+ * `EngineNotOpenError`.
+ */
+export function useQueuedWrite<E extends Queueing>(engine: E | null): QueuedWrites<E> {
+  return useMemo(
+    () =>
+      (engine === null
+        ? { queueUpdate: notOpen, withQueued: notOpen }
+        : { queueUpdate: engine.queueUpdate, withQueued: engine.withQueued }) as QueuedWrites<E>,
+    [engine]
+  )
+}
+
 export interface PendingWrites {
   counts: PendingCounts
   /** One page of queued writes, in queue order. */
@@ -137,6 +156,8 @@ export interface PendingWrites {
   loading: boolean
   takeTheirs(seq: number): Promise<void>
   keepMine(seq: number): Promise<void>
+  /** Cancels a write still waiting; false when it no longer waits. */
+  discardPending(seq: number): Promise<boolean>
   retryDead(seq: number): Promise<void>
   discardDead(seq: number): Promise<void>
   /** Every dead letter at once, to save before discarding. */
@@ -197,6 +218,7 @@ export function usePendingWrites(engine: Queue | null, page: PageQuery = {}): Pe
       ...state,
       takeTheirs: notOpen,
       keepMine: notOpen,
+      discardPending: notOpen,
       retryDead: notOpen,
       discardDead: notOpen,
       exportDead: notOpen,
@@ -206,6 +228,7 @@ export function usePendingWrites(engine: Queue | null, page: PageQuery = {}): Pe
     ...state,
     takeTheirs: engine.takeTheirs,
     keepMine: engine.keepMine,
+    discardPending: engine.discardPending,
     retryDead: engine.retryDead,
     discardDead: engine.discardDead,
     exportDead: engine.exportDead,

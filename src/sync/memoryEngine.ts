@@ -20,10 +20,11 @@ export const noServer: typeof fetch = () =>
  * `user` (`'test'`), `baseUrl` (`'http://test'`), `fetch` (`noServer`), `locks` (`null`) and `broadcast`
  * (`false`). A `document` or `resources` is the one thing a test always names.
  */
-export function memoryEngine<T extends Record<string, Row> = Record<string, Row>>(
-  options: MemoryEngineOptions = {}
-): Promise<SyncEngine<T>> {
-  return openSyncEngine<T>({
+export function memoryEngine<
+  T extends Record<string, Row> = Record<string, Row>,
+  Q extends Record<string, Row> = Record<never, never>,
+>(options: MemoryEngineOptions = {}): Promise<SyncEngine<T, Q>> {
+  return openSyncEngine<T, Q>({
     adapter: createMemoryAdapter(),
     // Stryker disable next-line StringLiteral: equivalent mutant - a fresh memory adapter holds no other user's rows
     user: 'test',

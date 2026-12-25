@@ -121,18 +121,50 @@ await engine.upsert('fills', { tank: tankId }, { litres }) // the one row matchi
   matching row is an `AmbiguousMatchError`. Creating by `create` after a live query said "none" can
   make two, since the query lags the writes.
 
+## Edits of rows that aren't synced
+
+Staff may edit one person of thousands, and the device shouldn't hold them all. Name such a model in `queued`, and an
+edit of a row the app has loaded waits in the same queue as the synced writes:
+
+```typescript
+type Queued = { users: components['schemas']['User'] }
+
+const engine = await openSyncEngine<Tables, Queued>({
+  // ...as above
+  queued: { users: { path: '/v0/users/', unordered: ['labels'] } }, // `primary_key` too, when it isn't `id`
+})
+
+await engine.queueUpdate('users', user.id, { name }, { row: user, etag, label: `${user.name}: name` })
+const shown = await engine.withQueued('users', user) // the loaded row with its queued edits on top
+```
+
+- It goes out as a `PATCH` of `<path><id>/` with `If-Match`, always by REST and after the synced writes, whatever `push`
+  is. Only a change of an existing row can be queued, not a create, a delete or an action.
+- `pendingEntries`, `pendingFor`, the counts, `usePendingWrites`, `wipe()` and `goOffline()` treat it as any other write.
+  Its entry has the `label`, and a change event names its model, so
+  `useLiveQuery(engine, (e) => e.withQueued('users', user), [user], { models: ['users'] })` stays current.
+- `unordered` names the fields whose list the server gives in any order, such as ids of labels.
+- A `412` that already has my values is done: the first answer was lost. Otherwise it's sent again or a conflict, as below.
+  The conflict's `current` has only the fields the edit changes. When the user may no longer read the row, `current` is
+  empty and `hidden` is true.
+- The device stores the changed fields' old and new values and the label until the edit is sent, unencrypted. It keeps
+  nothing else of the row.
+- A validation error comes back as a dead letter, not on the form. While online, send the request directly, and queue the
+  edit only when offline or when no answer came.
+
 ## What the server answers
 
-| answer                     | the write                                                                                                |
-| -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `2xx`                      | done; the row takes the server's copy                                                                    |
-| `412`, my fields untouched | sent again at once against the new version                                                               |
-| `412`, my fields changed   | frozen as a conflict, with the server's row beside it: `takeTheirs(seq)`, `keepMine(seq)`                |
-| `400`, `403`, `404`, `409` | a dead letter, with the errors: `retryDead(seq)`, `discardDead(seq)`, `exportDead()`; the row rolls back |
-| `401`                      | the queue pauses until `resume()` - after a fresh login                                                  |
-| `404` from the sync route  | the queue pauses (`not_found`): `baseUrl` or `syncPath` is wrong                                         |
-| `428`                      | the queue stops: the client sent a write without its etag, a bug                                         |
-| `5xx`, `429`, no answer    | kept, and sent again on the next sync - under the same key when no answer came, so it cannot run twice   |
+| answer                                                   | the write                                                                                                |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `2xx`                                                    | done; the row takes the server's copy                                                                    |
+| `412`, my fields untouched                               | sent again at once against the new version                                                               |
+| `412`, my fields changed                                 | frozen as a conflict, with the server's row beside it: `takeTheirs(seq)`, `keepMine(seq)`                |
+| `400`, `403`, `404`, `409`                               | a dead letter, with the errors: `retryDead(seq)`, `discardDead(seq)`, `exportDead()`; the row rolls back |
+| `401`                                                    | the queue pauses until `resume()` - after a fresh login                                                  |
+| `404` from the sync route                                | the queue pauses (`not_found`): `baseUrl` or `syncPath` is wrong                                         |
+| `428`                                                    | the queue stops: the client sent a write without its etag, a bug                                         |
+| `401` or `403` with the code `reauthentication_required` | a dead letter, and the queue goes on: `retryDead(seq)` once the user has confirmed who they are          |
+| `5xx`, `429`, no answer                                  | kept, and sent again on the next sync - under the same key when no answer came, so it cannot run twice   |
 
 A delete answered `404` is done. A row the feed deletes takes its queued updates to the dead letters
 (they can never land); a revoked scope takes its rows' writes there too. Nothing is dropped silently.
@@ -200,10 +232,21 @@ engine.status() // { mode, online, syncing, paused, lastSyncedAt, pending, confl
 await engine.pendingCounts()
 await engine.pendingEntries({ state: 'conflict', offset: 0, limit: 50 })
 await engine.deadLetters({ offset: 0, limit: 50 })
+await engine.discardPending(seq) // cancels a write that still waits: true, or false when it no longer does
 
 await engine.wipe() // on an explicit logout: throws PendingWritesError while anything is unsent
 await engine.wipe({ force: true }) // after warning the user
 ```
+
+`discardPending` puts the row back to the server's copy with whatever else is queued for it, and works for synced writes
+and queued edits alike.
+
+- It resolves to `false`, changing nothing, once the write is being sent, was sent, or is in conflict (`takeTheirs` drops
+  that one).
+- Cancelling a queued create cancels the later writes to that row too. When other rows' writes name the row, it rejects
+  with `DependentWritesError` and their `seqs`: cancel those first.
+- A write whose last send got no answer waits again, and may have reached the server all the same. Cancelling it only
+  stops it going again; the next sync, or loading the row, shows what the server holds.
 
 An expired session never wipes anything: the queue pauses on `401` and waits for `resume()`.
 
@@ -215,9 +258,11 @@ Each hook takes the engine first; where it lives is the app's choice.
 const engine = useContext(EngineContext) // SyncEngine<Tables> | null - null while it opens
 const { data: tasks } = useLiveQuery(engine, (e) => e.query('tasks', { index: ['project'], equals: [id] }), [id])
 const { create, update, remove, upsert } = useSyncedWrite(engine)
-const { counts, conflicts, dead, takeTheirs, keepMine, retryDead, discardDead, exportDead } = usePendingWrites(engine, {
-  limit: 20,
-})
+const { queueUpdate, withQueued } = useQueuedWrite(engine)
+const { counts, conflicts, dead, takeTheirs, keepMine, discardPending, retryDead, discardDead, exportDead } =
+  usePendingWrites(engine, {
+    limit: 20,
+  })
 const { mode, online, syncing, paused } = useSyncStatus(engine)
 const progress = useSyncProgress(engine) // null while no sync runs
 ```
