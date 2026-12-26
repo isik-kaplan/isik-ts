@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-26
+
 ### Added
 
 - Typed texts that become a reference by themselves (`ORD-10`), as isik's kinds declare them: pass `typed` to
