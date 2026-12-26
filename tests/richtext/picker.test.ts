@@ -605,6 +605,8 @@ describe('ReferencePicker: the filters', () => {
     press('ArrowRight')
     expect(press('Enter')).toBe(true)
     expect(onFilterInput.mock.calls).toEqual([[{ kind: 'person', name: 'city' }]])
+    // The editor takes the focus a frame late, and would take it back from the input.
+    await vi.waitFor(() => expect(editor.view.hasFocus()).toBe(true))
     const input = document.body.appendChild(document.createElement('input'))
     input.focus()
     await tick()
