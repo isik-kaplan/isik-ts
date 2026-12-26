@@ -229,6 +229,7 @@ describe('outcomeOf', () => {
     [400, 'dead'],
     [403, 'dead'],
     [404, 'dead'],
+    [405, 'dead'],
     [409, 'dead'],
     [410, 'dead'],
     [422, 'dead'],
